@@ -56,7 +56,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   <tr>
     <td><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tip-camera view" width="280" height="210"></a></td>
     <td><a href="examples/snap_fit.py"><img src="examples/media/snap_fit.gif" alt="Snap fit opening with a force-sensing finger" width="280" height="210"></a></td>
-    <td></td>
+    <td><a href="examples/tendon_snake.py"><img src="examples/media/tendon_snake.gif" alt="Tendon-driven snake with contact force and tension graphs" width="280" height="210"></a></td>
   </tr>
 </table>
 
