@@ -1,131 +1,14 @@
 # mjsim
 
-MuJoCo utilities for quickly stitching together controllers, planners, sensors, and deformable-object assets.
+Build robotics and deformable-object simulations with MuJoCo. mjsim brings
+controllers, motion planners, sensors, and reusable scene builders together in Python.
 
-## Installation
+- **Control robots:** operational-space impedance control and Cartesian movement primitives.
+- **Plan motion:** joint-space and task-space planning with OMPL.
+- **Work with soft materials:** cables, cloth, elastic solids, and mesh-based deformables.
+- **See and feel:** RGB, depth, segmentation, point clouds, and GelSight tactile sensing.
 
-The OBJ/STL meshes and airway texture use Git LFS. After installing Git LFS,
-retrieve the model assets from the repository root:
-
-```bash
-git lfs install
-git lfs pull
-```
-
-From the repository root, use uv to install the project and its locked dependencies:
-
-```bash
-uv sync --locked
-uv run python examples/heterogeneous_cube.py
-```
-
-`uv run` uses the project's `.venv` and installs the local package in editable
-mode. No separate activation or pip installation is needed. The repository
-selects Python 3.12 through `.python-version`. See the
-[MuJoCo guide](https://mujoco.readthedocs.io/) for platform-specific graphics
-runtime requirements.
-
-To validate the cube without opening a viewer:
-
-```bash
-uv run python examples/heterogeneous_cube.py --headless
-```
-
-To upgrade `mjsim` in a consuming uv project:
-
-```bash
-uv sync --upgrade-package mjsim
-```
-
-This also refreshes a Git dependency's locked commit. The upgraded package's
-minimum dependency versions in `pyproject.toml` apply to the consuming project;
-this repository's `uv.lock` does not. To upgrade all dependencies allowed by
-the consuming project's constraints, use `uv sync --upgrade`.
-
-For pip installations, use `pip install --upgrade mjsim` (or the same Git URL
-used to install it). These commands require the updated release or Git commit
-to be available from the project's configured source.
-
-Version 0.1.2 requires MuJoCo 3.17 or newer. Parent scenes containing elastic
-flex objects should use
-`empty_scene(integrator="discrete", solver="CG", noslip_iterations=0)`;
-MuJoCo no longer supports their previous `implicitfast` integration or the
-old flex contact `internal` option.
-
-## Quick start
-
-```python
-import glfw
-import mjsim as ms
-import mujoco as mj
-from robot_descriptions import ur10e_mj_description, robotiq_2f85_mj_description
-import spatialmath as sm
-
-class Sim(ms.BaseSim):
-    def __init__(self):
-        self._model, self._data = self._init()
-
-        self.ur = ms.Robot(self.model, self.data, "ur/")
-        self.gripper = ms.Robot(self.model, self.data, "ur/gripper/")
-
-        T = ms.get_pose(self.model, self.data, self.ur.info.site_names[0], ms.ObjType.SITE)
-
-        self.ctrl = ms.OpSpace(self.ur, gravity_comp=True)
-
-    def _init(self) -> tuple[mj.MjModel, mj.MjData]:
-
-        scene = ms.empty_scene()
-
-        ur = mj.MjSpec.from_file(ur10e_mj_description.MJCF_PATH)
-
-        gripper = mj.MjSpec.from_file(robotiq_2f85_mj_description.MJCF_PATH)
-
-        s_attachment = ur.site("attachment_site")
-
-        s_attachment.attach_body(gripper.worldbody.first_body(),prefix="gripper/")
-
-        f_ur = scene.worldbody.add_frame()
-
-        scene.attach(ur, "ur/", frame=f_ur)
-
-        b_ball = scene.worldbody.add_body(name="ball", pos=[0,0,1])
-        b_ball.add_geom(name="ball", size=[0.01])
-        b_ball.add_freejoint()
-
-        m = scene.compile()
-        return m, mj.MjData(m)
-
-    @property
-    def model(self):
-        return self._model
-    @property
-    def data(self):
-        return self._data
-
-    def keyboard_callback(self, key):
-        if key is glfw.KEY_SPACE:
-            print("Placing ball at [0, 0, 1]...")
-            ms.set_pose(self.model, self.data, "ball", ms.ObjType.BODY, sm.SE3.Tz(1))
-        if key is glfw.KEY_PERIOD:
-            print("Printing gripper information:")
-            print(self.gripper.info)
-
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            ss.step()
-
-if __name__ == "__main__":
-    sim = Sim()
-
-    sim.run()
-```
-## Included building blocks
-- Controllers: operational-space impedance (`mjsim.ctrl.OpSpace`) and Cartesian/quaternion DMPs (`mjsim.ctrl.DMPCartesian`).
-- Planners: OMPL-backed joint- and task-space planning helpers (`mjsim.utils.ompl.qplan`/`xplan`).
-- Deformables: shortcuts for cables, cloth, and replicated geometry (`mjsim.utils.mjs.cable`, `cloth`, `pipe`, `replicate`).
-- Sensors: MuJoCo camera wrapper with RGB/depth/segmentation and point-cloud extraction (`mjsim.sensors.Camera`).
+[Quick start](docs/quickstart/README.md) · [Examples](examples/GUIDE.md) · [Documentation](docs/README.md)
 
 ## Examples
 
@@ -152,7 +35,7 @@ if __name__ == "__main__":
   </tr>
   <tr>
     <td><a href="examples/physics/models/extended/flex/pulley.xml"><img src="examples/media/pulley.gif" alt="pulley" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/plugin/elasticity/coil.xml"><img src="examples/media/coil.gif" alt="coil" width="280" height="210"></a></td>
+    <td><a href="examples/physics/models/extended/flex/coil.xml"><img src="examples/media/coil.gif" alt="coil" width="280" height="210"></a></td>
     <td><a href="examples/physics/models/tendon_arm/arm26.xml"><img src="examples/media/muscle_arm.gif" alt="muscle_arm" width="280" height="210"></a></td>
   </tr>
   <tr>
@@ -170,32 +53,43 @@ if __name__ == "__main__":
     <td><a href="examples/velux_sealing.py"><img src="examples/media/velux_sealing.gif" alt="velux_sealing" width="280" height="210"></a></td>
     <td><a href="examples/physics/models/slider_crank/slider_crank.xml"><img src="examples/media/slider_crank.gif" alt="slider_crank" width="280" height="210"></a></td>
   </tr>
+  <tr>
+    <td><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tip-camera view" width="280" height="210"></a></td>
+    <td><a href="examples/snap_fit.py"><img src="examples/media/snap_fit.gif" alt="Snap fit opening with a force-sensing finger" width="280" height="210"></a></td>
+    <td></td>
+  </tr>
 </table>
 
 [Usage](examples/GUIDE.md) · [Sources](examples/physics/models/UPSTREAM.md)
 
-## Testing
-Run pytest with the optional development dependencies:
+## Installation
+
+Requires **MuJoCo 4.x** and **Python 3.11+**. This repository selects Python 3.12.
+Install [Git LFS](https://git-lfs.com/) and [uv](https://docs.astral.sh/uv/),
+then run from the repository root:
+
 ```bash
-uv run --extra dev pytest
-uv run --extra dev pytest tests/test_heterogeneous_cube.py
+git lfs install
+git lfs pull
+uv sync --locked
+uv run python examples/heterogeneous_cube.py
 ```
 
-### IDE stubs
-Generate `typings/` stubs on demand from the root of the project where you use
-`mjsim`:
+`uv run` uses the project's virtual environment and the local editable package.
+For a simulation without a viewer, add `--headless`.
+See the [MuJoCo guide](https://mujoco.readthedocs.io/) for graphics runtime requirements.
+
+## Start exploring
+
 ```bash
-mjsim-stubgen
+uv run python examples/mj_xml.py drape
+uv run python examples/physics_gallery.py --list
+uv run python examples/rod_twist.py
 ```
 
-When using `uv`, run the command through the project environment:
-```bash
-uv run mjsim-stubgen
-```
+Follow the [Python quick start](docs/quickstart/README.md) to build your own scene,
+or browse the [example guide](examples/GUIDE.md) for robot manipulation, tactile
+sensing, plastic deformation, and speculative contacts.
 
-By default, the command generates stubs for the importable binary dependencies
-used by `mjsim`: `mujoco`, `mujoco.mjx`, `ompl`, `open3d`, and `mink`. To target
-specific modules or a different output directory:
-```bash
-mjsim-stubgen mujoco mujoco.mjx -o typings
-```
+Upgrading an existing project? See the [migration guide](docs/migration/README.md).
+Testing and IDE setup are covered in the [development guide](docs/development/README.md).
