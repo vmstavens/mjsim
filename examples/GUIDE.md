@@ -67,6 +67,22 @@ The renderer uses the same model loader, inputs, palette, and cameras as the
 interactive gallery. It stops on runtime warnings or non-finite states.
 The older gripper example may download its robot description on first use.
 
+## Bronchoscope video
+
+Render a 32-second insertion with a gentle tendon bend and base rotation:
+
+```bash
+MUJOCO_GL=egl uv run python examples/render_bronchoscope_video.py
+```
+
+Requires `ffmpeg` on PATH and the airway assets retrieved with Git LFS. The
+1280x720 MP4 shows a translucent outside view alongside the opaque, textured tip
+camera. The scope advances 75 mm and turns about 37 degrees with wall collisions
+enabled. The interactive bronchoscope viewer still starts in manual mode.
+
+The video and a simulation statistics JSON are saved in the ignored `tmp/`
+directory. Use `--output path/to/video.mp4` or `--fps 30` to change export settings.
+
 ## Carbon and flame palette
 
 Every visual example and the XML asset exporter use
