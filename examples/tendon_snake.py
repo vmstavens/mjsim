@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import csv
 import time
-import xml.etree.ElementTree as ET
 from collections import deque
 from pathlib import Path
 
@@ -21,117 +20,127 @@ LENGTH = 0.32
 TENDONS = ("xp", "xm", "yp", "ym")
 
 
-def build_model() -> mj.MjModel:
-    root = ET.fromstring("""<mujoco model="tendon_snake">
-      <compiler angle="radian"/><option timestep="0.001" integrator="implicitfast"/>
-      <statistic center="0 0 0.25" extent="0.6"/>
-      <visual><headlight ambient="0.5 0.5 0.5"/></visual>
-      <default><geom friction="0.5 0.01 0.001" solref="0.008 1"/>
-        <site size="0.001" rgba="1 0.7 0.1 0"/></default>
-      <worldbody><light pos="0 -0.5 1"/>
-        <geom name="floor" contype="2" conaffinity="1" type="plane" size="1 1 0.01" rgba="0.25 0.27 0.3 1"/>
-        <geom name="obstacle" contype="2" conaffinity="1" type="sphere" pos="0.045 0 0.17" size="0.025" rgba="0.85 0.35 0.15 1"/>
-        <body name="base" pos="0 0 0.5"><geom contype="0" conaffinity="0" type="cylinder" size="0.013 0.015" mass="0.05" rgba="0.2 0.2 0.25 1"/></body>
-      </worldbody><tendon/><actuator/><sensor/>
-    </mujoco>""")
-    parent = root.find("./worldbody/body")
+def build_spec() -> mj.MjSpec:
+    spec = mj.MjSpec()
+    spec.modelname = "tendon_snake"
+    spec.compiler.degree = False
+    spec.option.timestep = 0.001
+    spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+    spec.stat.center[:] = [0, 0, 0.25]
+    spec.stat.extent = 0.6
+    spec.visual.headlight.ambient[:] = [0.5, 0.5, 0.5]
+    spec.default.geom.friction[:] = [0.5, 0.01, 0.001]
+    spec.default.geom.solref[:] = [0.008, 1]
+    spec.default.site.size[:] = [0.001, 0.005, 0.005]
+    spec.default.site.rgba[:] = [1, 0.7, 0.1, 0]
+    world = spec.worldbody
+    world.add_light(pos=[0, -0.5, 1])
+    world.add_geom(
+        name="floor",
+        type=mj.mjtGeom.mjGEOM_PLANE,
+        size=[1, 1, 0.01],
+        rgba=[0.25, 0.27, 0.3, 1],
+        contype=2,
+        conaffinity=1,
+    )
+    world.add_geom(
+        name="obstacle",
+        type=mj.mjtGeom.mjGEOM_SPHERE,
+        pos=[0.045, 0, 0.17],
+        size=[0.025, 0, 0],
+        rgba=[0.85, 0.35, 0.15, 1],
+        contype=2,
+        conaffinity=1,
+    )
+    parent = world.add_body(name="base", pos=[0, 0, 0.5])
+    parent.add_geom(
+        type=mj.mjtGeom.mjGEOM_CYLINDER,
+        size=[0.013, 0.015, 0],
+        mass=0.05,
+        rgba=[0.2, 0.2, 0.25, 1],
+        contype=0,
+        conaffinity=0,
+    )
     segment = LENGTH / SEGMENTS
     for i in range(SEGMENTS):
-        body = ET.SubElement(
-            parent,
-            "body",
-            name=f"link_{i}",
-            pos=f"0 0 {-segment if i else 0}",
-            gravcomp="1",
+        body = parent.add_body(
+            name=f"link_{i}", pos=[0, 0, -segment if i else 0], gravcomp=1
         )
-        ET.SubElement(
-            body,
-            "joint",
+        body.add_joint(
             name=f"joint_{i}",
-            type="ball",
-            stiffness="0.025",
-            damping="0.001",
-            armature="0.000001",
-            limited="true",
-            range="0 0.45",
+            type=mj.mjtJoint.mjJNT_BALL,
+            stiffness=[0.025, 0, 0],
+            damping=[0.001, 0, 0],
+            armature=0.000001,
+            limited=True,
+            range=[0, 0.45],
         )
-        ET.SubElement(
-            body,
-            "geom",
+        body.add_geom(
             name=f"link_geom_{i}",
-            type="capsule",
-            size="0.004",
-            fromto=f"0 0 0 0 0 {-segment}",
-            density="1000",
-            rgba="0.2 0.55 0.8 1",
-            contype="1",
-            conaffinity="2",
+            type=mj.mjtGeom.mjGEOM_CAPSULE,
+            size=[0.004, 0, 0],
+            fromto=[0, 0, 0, 0, 0, -segment],
+            density=1000,
+            rgba=[0.2, 0.55, 0.8, 1],
+            contype=1,
+            conaffinity=2,
         )
-        ET.SubElement(
-            body,
-            "site",
+        body.add_site(
             name=f"pose_{i}",
-            pos=f"0 0 {-segment}",
-            size="0.002",
-            rgba="0.9 0.9 0.2 1",
+            pos=[0, 0, -segment],
+            size=[0.002, 0.005, 0.005],
+            rgba=[0.9, 0.9, 0.2, 1],
         )
         for name, x, y in (("xp", 1, 0), ("xm", -1, 0), ("yp", 0, 1), ("ym", 0, -1)):
             if i == 0:
-                ET.SubElement(
-                    parent,
-                    "site",
-                    name=f"guide_{name}_0",
-                    pos=f"{x * 0.003} {y * 0.003} 0",
-                )
-            ET.SubElement(
-                body,
-                "site",
-                name=f"guide_{name}_{i + 1}",
-                pos=f"{x * 0.003} {y * 0.003} {-segment}",
+                parent.add_site(name=f"guide_{name}_0", pos=[x * 0.003, y * 0.003, 0])
+            body.add_site(
+                name=f"guide_{name}_{i + 1}", pos=[x * 0.003, y * 0.003, -segment]
             )
         parent = body
-    sensor = root.find("sensor")
     for i in range(SEGMENTS):
-        ET.SubElement(
-            sensor,
-            "framepos",
-            name=f"position_{i}",
-            objtype="site",
-            objname=f"pose_{i}",
-        )
-        ET.SubElement(
-            sensor,
-            "framequat",
-            name=f"orientation_{i}",
-            objtype="site",
-            objname=f"pose_{i}",
-        )
+        for prefix, sensor_type in (
+            ("position", mj.mjtSensor.mjSENS_FRAMEPOS),
+            ("orientation", mj.mjtSensor.mjSENS_FRAMEQUAT),
+        ):
+            spec.add_sensor(
+                name=f"{prefix}_{i}",
+                type=sensor_type,
+                objtype=mj.mjtObj.mjOBJ_SITE,
+                objname=f"pose_{i}",
+            )
     for name in TENDONS:
-        tendon = ET.SubElement(
-            root.find("tendon"),
-            "spatial",
-            name=f"tendon_{name}",
-            width="0.0004",
-            rgba="0.95 0.65 0.1 1",
+        tendon = spec.add_tendon(
+            name=f"tendon_{name}", width=0.0004, rgba=[0.95, 0.65, 0.1, 1]
         )
         for i in range(SEGMENTS + 1):
-            ET.SubElement(tendon, "site", site=f"guide_{name}_{i}")
-        ET.SubElement(
-            root.find("actuator"),
-            "motor",
+            tendon.wrap_site(f"guide_{name}_{i}")
+        actuator = spec.add_actuator(
             name=f"pull_{name}",
-            tendon=f"tendon_{name}",
-            gear="-1",
-            ctrllimited="true",
-            ctrlrange="0 0.5",
+            trntype=mj.mjtTrn.mjTRN_TENDON,
+            target=f"tendon_{name}",
+            gear=[-1, 0, 0, 0, 0, 0],
+            ctrllimited=True,
+            ctrlrange=[0, 0.5],
         )
-        ET.SubElement(
-            sensor, "tendonpos", name=f"length_{name}", tendon=f"tendon_{name}"
+        actuator.set_to_motor()
+        spec.add_sensor(
+            name=f"length_{name}",
+            type=mj.mjtSensor.mjSENS_TENDONPOS,
+            objtype=mj.mjtObj.mjOBJ_TENDON,
+            objname=f"tendon_{name}",
         )
-        ET.SubElement(
-            sensor, "actuatorfrc", name=f"tension_{name}", actuator=f"pull_{name}"
+        spec.add_sensor(
+            name=f"tension_{name}",
+            type=mj.mjtSensor.mjSENS_ACTUATORFRC,
+            objtype=mj.mjtObj.mjOBJ_ACTUATOR,
+            objname=f"pull_{name}",
         )
-    return mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+    return spec
+
+
+def build_model() -> mj.MjModel:
+    return build_spec().compile()
 
 
 class SnakeSim:
@@ -273,7 +282,8 @@ def main():
                 f"time={sim.data.time:.3f} s, tip={tip.round(4)} m, peak sampled normal contact force={peak:.4f} N"
             )
         else:
-            import mujoco.viewer
+            # Locally generated MuJoCo stubs omit the Python viewer module.
+            import mujoco.viewer  # ty: ignore[import-not-found]
 
             history = deque(maxlen=400)
             force_fig = mj.MjvFigure()

@@ -262,3 +262,26 @@ All displayed scenes and exported deformable assets now use the shared palette.
 The four numerical-only examples have no geometry to theme. The review records
 marker roles and the intentional distinction between scene styling and diagnostic
 sensor responses.
+
+## Outdoor mobile rover
+
+Run `uv run python examples/outdoor_rover.py` to watch the rover follow a
+circular dirt track. The viewer shows the forward camera and a live top-down
+lidar scan: the green arrow points forward, cyan dots are returns, and the
+outer ring is 8 m. The controller uses ground-truth pose to follow the track;
+it is not a navigation or obstacle-avoidance system.
+
+Add `--manual` to drive using the four wheel velocity sliders in MuJoCo's
+**Actuation** panel. Set the same speed on all four wheels to drive forward;
+different left and right speeds turn the rover. For a non-graphical run, use
+`--headless --duration 10`.
+
+`OutdoorRover.read_sensors()` returns ideal IMU-frame velocity, angular velocity
+and specific force, wheel encoder angles and velocities, world-frame ground-truth
+pose, and a planar 180-ray lidar scan. Angles are in radians; missing lidar hits
+are infinity and the maximum range is 8 m. `camera_image(renderer)` supplies RGB
+images from a caller-owned MuJoCo renderer. The road has shallow collidable
+bumps, with decorative gravel, dense grass, shrubs, flowers, fallen branches,
+and a tree line around the track. Tree trunks and larger rocks are collidable;
+the small decorative stones and plants are visual only and excluded from lidar.
+The simulated sensors do not include noise or sensor timing.

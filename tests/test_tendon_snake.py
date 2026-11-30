@@ -36,3 +36,10 @@ def test_obstacle_contact_in_demo():
         sim.step(10)
         peak = max(peak, sim.readings()[-1])
     assert peak > 0.001
+
+
+def test_spec_can_be_extended_before_compilation():
+    spec = snake.build_spec()
+    spec.worldbody.add_site(name="custom_target", pos=[0, 0, 0.1])
+    model = spec.compile()
+    assert model.site("custom_target").id >= 0
