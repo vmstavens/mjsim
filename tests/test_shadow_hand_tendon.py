@@ -190,11 +190,4 @@ def test_scene_ball_and_tactile_contact():
         np.linalg.norm(tactile.forces[f]) > 0.01 for f in ("ff", "mf", "rf", "lf")
     )
     np.testing.assert_allclose(data.body("ball").xpos, [0.078, 0, 0.337], atol=1e-12)
-    image = hand.all_tactile_images(model, data, tactile)
-    assert image.shape == (300, 1600, 3) and image.dtype == np.uint8
-    for i, finger in enumerate(("ff", "mf", "rf", "lf", "th")):
-        np.testing.assert_array_equal(
-            image[:, i * 320 : (i + 1) * 320],
-            hand.tactile_image(model, data, tactile, finger),
-        )
     assert not np.any(data.warning.number)

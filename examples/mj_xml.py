@@ -1,121 +1,192 @@
+"""Build a cloth drape or a suspended bag and humanoid with MjSpec.
+
+The historical filename is retained so existing commands and links keep working.
+"""
+
 import argparse
 from pathlib import Path
 
 import mujoco as mj
+import numpy as np
 from physics.palette import FLAME, LIGHT_ORANGE, OFF_WHITE, apply_palette
 
-import mjsim as ms
-
-_XMLS = {
-    "bags": """
-
-<mujoco model="Bag">
-  <compiler angle="radian" meshdir=""/>
-  <option timestep="0.0001" jacobian="sparse" integrator="discrete" solver="CG"
-          iterations="2000" tolerance="1e-4"/>
-  <statistic extent="2.5" center="0 0 1"/>
-
-  <visual>
-    <map force="0.1" zfar="30"/>
-    <global offwidth="2560" offheight="1440" elevation="-20" azimuth="120"/>
-  </visual>
-
-  <asset>
-    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0"
-             width="512" height="512"/>
-    <texture name="texplane" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".1 0.15 0.2"
-             width="512" height="512" mark="cross" markrgb=".8 .8 .8"/>
-    <material name="matplane" reflectance="0.3" texture="texplane" texrepeat="10 10"
-              texuniform="true"/>
-    <model name="humanoid" file="examples/assets/humanoid.xml"/>
-  </asset>
-
-  <worldbody>
-    <geom name="ground" type="plane" size="0 0 1" material="matplane" condim="1"/>
-
-    <!-- Both lights are directional. A positional light inside the bag's closed volume (as in
-         model/flex/scene.xml, which puts one at z=2) blacks out the cloth around it. -->
-    <light directional="true" diffuse=".7 .7 .7" specular=".1 .1 .1" pos="0 0 4" dir="0 0 -1"/>
-    <light directional="true" diffuse=".4 .4 .4" specular=".1 .1 .1" pos="3 -3 4" dir="-.6 .6 -.6"/>
-
-    <!-- The bag, scaled up so the humanoid fits and held open by pinning the ring of vertices
-         around its mouth. It hangs well above the floor, so the cloth catches the humanoid. -->
-    <body name="bag_container" euler="1.57 0 0" pos="0 0 1.5">
-      <flexcomp name="bag" type="mesh" file="examples/assets/bag.obj" dim="2" scale="3.0 3.09 3.0"
-                radius="0.003" mass="5" rgba="0.6 0.6 0.62 0.6">
-        <elasticity young="3e6" poisson="0.3" thickness="0.002" elastic2d="stretch" damping="5e-3"/>
-        <pin id="193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212
-                 213 214 215 216 239 240 241 242 243 244 245 246 247 248 249 250
-                 251 252 253 254 255 256 257 258 259 260 267 268 269 270 271 272
-                 645 646 647 648 649 650 651 652 653 654 655 656 657 658 659 660
-                 661 662 663 664 665 666 667 668 671 672 673 675 677 678 679 682
-                 687 688 689 690 711 712 713 714 715 716 717 718 719 720 721 722
-                 723 724 725 726 727 728 729 730 755 756 758 761 762 764 766 770
-                 772 773 803 804 805 806 813 815 819 820 821 822 1003 1005 1006
-                 1009 1010 1013 1014 1015 1017 1019 1021 1024 1025 1051 1052
-                 1054 1056 1059 1061 1063 1065 1066 1069 1070"/>
-        <!-- priority=1: the flex parameters win outright instead of averaging with the
-             humanoid's softer solref/solimp, which let limbs sink ~35mm into the cloth. -->
-        <contact selfcollide="none" contype="1" conaffinity="1" priority="1"
-                 solref="0.004 1" solimp="0.99 0.999 0.001"/>
-      </flexcomp>
-    </body>
-
-    <!-- The humanoid, dropped above the bag's mouth; its torso sits at z=1.282 in its
-         own model. It is the stock 40kg humanoid, hence the heavy, stiff cloth. -->
-    <frame pos="0 0 1.618">
-      <attach model="humanoid" body="torso" prefix="humanoid_"/>
-    </frame>
-  </worldbody>
-</mujoco>
-""",
-    "drape": """
-<mujoco model="Drape">
-  <include file="examples/assets/scene.xml"/>
-
-  <!-- Three elastic sheets drape over a fixed sphere using frictional solver contacts.
-       Passive flex contacts are frictionless and cannot hold a cloth drape. -->
-
-  <option timestep="0.001" solver="CG" tolerance="1e-6" iterations="100" integrator="discrete"/>
-
-  <size memory="50M"/>
-
-  <worldbody>
-    <geom name="ball" type="sphere" size=".3" pos="0 0 .3" rgba=".45 .45 .5 1"/>
-
-    <flexcomp type="grid" count="13 13 1" spacing=".055 .055 .055" pos="0 0 .68"
-              radius=".004" mass=".25" name="cloth1" dim="2" rgba=".85 .35 .25 1">
-      <contact selfcollide="auto" passive="false" condim="3" friction="1.0 0.005 0.0001" solref="0.01 1" solimp=".95 .99 .0001"/>
-      <elasticity young="2e4" poisson=".2" thickness="1e-3" elastic2d="both" damping="1e-2"/>
-    </flexcomp>
-
-    <flexcomp type="grid" count="13 13 1" spacing=".055 .055 .055" pos=".06 -.04 .78"
-              radius=".004" mass=".25" name="cloth2" dim="2" rgba=".25 .55 .8 1">
-      <contact selfcollide="auto" passive="false" condim="3" friction="1.0 0.005 0.0001" solref="0.01 1" solimp=".95 .99 .0001"/>
-      <elasticity young="2e4" poisson=".2" thickness="1e-3" elastic2d="both" damping="1e-2"/>
-    </flexcomp>
-
-    <flexcomp type="grid" count="13 13 1" spacing=".055 .055 .055" pos="-.05 .05 .88"
-              radius=".004" mass=".25" name="cloth3" dim="2" rgba=".95 .8 .3 1">
-      <contact selfcollide="auto" passive="false" condim="3" friction="1.0 0.005 0.0001" solref="0.01 1" solimp=".95 .99 .0001"/>
-      <elasticity young="2e4" poisson=".2" thickness="1e-3" elastic2d="both" damping="1e-2"/>
-    </flexcomp>
-  </worldbody>
-</mujoco>
-""",
-}
+ASSETS = Path(__file__).resolve().parent / "assets"
+SCENES = ("drape", "bags")
+# Vertices at the mesh opening are fixed to the bag container.
+BAG_RIM_VERTICES = (
+    *range(193, 217),
+    *range(239, 261),
+    *range(267, 273),
+    *range(645, 669),
+    *range(671, 674),
+    675,
+    *range(677, 680),
+    682,
+    *range(687, 691),
+    *range(711, 731),
+    755,
+    756,
+    758,
+    761,
+    762,
+    764,
+    766,
+    770,
+    772,
+    773,
+    *range(803, 807),
+    813,
+    815,
+    *range(819, 823),
+    1003,
+    1005,
+    1006,
+    1009,
+    1010,
+    *range(1013, 1016),
+    1017,
+    1019,
+    1021,
+    1024,
+    1025,
+    1051,
+    1052,
+    1054,
+    1056,
+    1059,
+    1061,
+    1063,
+    1065,
+    1066,
+    1069,
+    1070,
+)
 
 
-class Sim(ms.BaseSim):
+def build_drape() -> mj.MjSpec:
+    """Three elastic sheets settle onto a stationary sphere."""
+    spec = mj.MjSpec.from_file(str(ASSETS / "scene.xml"))
+    spec.modelname = "Drape"
+    spec.option.timestep = 0.001
+    spec.option.solver = mj.mjtSolver.mjSOL_CG
+    spec.option.tolerance = 1e-6
+    spec.option.iterations = 100
+    spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+    spec.memory = 50 * 1024 * 1024
+    spec.worldbody.add_geom(
+        name="ball",
+        type=mj.mjtGeom.mjGEOM_SPHERE,
+        size=[0.3, 0, 0],
+        pos=[0, 0, 0.3],
+        rgba=[0.45, 0.45, 0.5, 1],
+    )
+    for name, pos, color in (
+        ("cloth1", [0, 0, 0.68], [0.85, 0.35, 0.25, 1]),
+        ("cloth2", [0.06, -0.04, 0.78], [0.25, 0.55, 0.8, 1]),
+        ("cloth3", [-0.05, 0.05, 0.88], [0.95, 0.8, 0.3, 1]),
+    ):
+        flex = spec.worldbody.make_flex(
+            name=name,
+            type="grid",
+            count=[13, 13, 1],
+            spacing=[0.055] * 3,
+            pos=pos,
+            radius=0.004,
+            mass=0.25,
+            dim=2,
+            elastic2d=3,
+        )
+        flex.rgba[:] = color
+        flex.selfcollide = mj.mjtFlexSelf.mjFLEXSELF_AUTO
+        flex.passive = 0
+        flex.condim = 3
+        flex.friction[:] = [1, 0.005, 0.0001]
+        flex.solref[:] = [0.01, 1]
+        flex.solimp[:3] = [0.95, 0.99, 0.0001]
+        flex.young, flex.poisson, flex.thickness, flex.damping = 2e4, 0.2, 1e-3, 1e-2
+    return spec
+
+
+def build_bags() -> mj.MjSpec:
+    """Hang a deformable bag by its rim and drop the bundled humanoid into it."""
+    spec = mj.MjSpec.from_file(str(ASSETS / "scene.xml"))
+    spec.modelname = "Bag"
+    spec.compiler.degree = False
+    spec.option.timestep = 0.0001
+    spec.option.jacobian = mj.mjtJacobian.mjJAC_SPARSE
+    spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+    spec.option.solver = mj.mjtSolver.mjSOL_CG
+    spec.option.iterations, spec.option.tolerance = 2000, 1e-4
+    spec.stat.extent = 2.5
+    spec.stat.center[:] = [0, 0, 1]
+    spec.visual.map.force, spec.visual.map.zfar = 0.1, 30
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 2560, 1440
+    spec.visual.global_.elevation, spec.visual.global_.azimuth = -20, 120
+    world = spec.worldbody
+    # Directional lights avoid placing a light source inside the closed bag.
+    for light in list(spec.lights):
+        spec.delete(light)
+    world.add_light(
+        type=mj.mjtLightType.mjLIGHT_DIRECTIONAL,
+        diffuse=[0.7] * 3,
+        specular=[0.1] * 3,
+        pos=[0, 0, 4],
+        dir=[0, 0, -1],
+    )
+    world.add_light(
+        type=mj.mjtLightType.mjLIGHT_DIRECTIONAL,
+        diffuse=[0.4] * 3,
+        specular=[0.1] * 3,
+        pos=[3, -3, 4],
+        dir=[-0.6, 0.6, -0.6],
+    )
+    container = world.add_body(
+        name="bag_container", euler=[1.57, 0, 0], pos=[0, 0, 1.5]
+    )
+    bag = container.make_flex(
+        name="bag",
+        type="mesh",
+        file=str(ASSETS / "bag.obj"),
+        dim=2,
+        scale=[3, 3.09, 3],
+        radius=0.003,
+        mass=5,
+        elastic2d=2,
+    )
+    bag.rgba[:] = [0.6, 0.6, 0.62, 0.6]
+    bag.young, bag.poisson, bag.thickness, bag.damping = 3e6, 0.3, 0.002, 0.005
+    bag.selfcollide = mj.mjtFlexSelf.mjFLEXSELF_NONE
+    bag.contype, bag.conaffinity, bag.priority = 1, 1, 1
+    bag.solref[:] = [0.004, 1]
+    bag.solimp[:3] = [0.99, 0.999, 0.001]
+    # Replace rim vertex bodies with offsets on the fixed container.
+    bodies = list(bag.vertbody)
+    offsets = np.zeros((len(bodies), 3))
+    pinned_bodies = []
+    for vertex in BAG_RIM_VERTICES:
+        body = spec.body(bodies[vertex])
+        offsets[vertex] = body.pos
+        bodies[vertex] = container.name
+        pinned_bodies.append(body)
+    bag.vertbody = bodies
+    bag.vert = offsets.ravel()
+    for body in pinned_bodies:
+        spec.delete(body)
+    humanoid = mj.MjSpec.from_file(str(ASSETS / "humanoid.xml"))
+    humanoid.option.timestep = spec.option.timestep
+    frame = world.add_frame(pos=[0, 0, 1.618])
+    frame.attach_body(humanoid.body("torso"), prefix="humanoid_")
+    return spec
+
+
+class Sim:
     def __init__(self, scene_name: str = "drape"):
         self.scene_name = scene_name
         self._model, self._data = self._init()
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
 
-        assets = (Path(__file__).resolve().parent / "assets").as_posix()
-        xml = _XMLS[self.scene_name].replace("examples/assets/", f"{assets}/")
-        scene = mj.MjSpec.from_string(xml)
+        scene = {"drape": build_drape, "bags": build_bags}[self.scene_name]()
         m = scene.compile()
         apply_palette(
             m,
@@ -132,29 +203,27 @@ class Sim(ms.BaseSim):
     def data(self):
         return self._data
 
-    def keyboard_callback(self, key):
-        pass
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            ss.step()
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Cloth drape and suspended bag demos.")
-    parser.add_argument("scene", nargs="?", choices=_XMLS, default="drape")
+    parser.add_argument("scene", nargs="?", choices=SCENES, default="drape")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--duration", type=float, default=3.0)
     args = parser.parse_args()
     sim = Sim(args.scene)
+    if not args.headless:
+        print(
+            "Drape: three elastic sheets settle on a sphere."
+            if args.scene == "drape"
+            else "Bag: the pinned rim supports a humanoid falling into the cloth."
+        )
     if args.headless:
-        import numpy as np
-
         for _ in range(round(args.duration / sim.model.opt.timestep)):
             mj.mj_step(sim.model, sim.data)
             if np.any(sim.data.warning.number):
                 raise RuntimeError("MuJoCo reported a simulation warning")
         print(f"{args.scene}: simulated {sim.data.time:.3f} s without warnings")
     else:
-        sim.run()
+        import mujoco.viewer
+
+        mujoco.viewer.launch(sim.model, sim.data)

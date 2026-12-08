@@ -1,3 +1,5 @@
+"""View a Unitree G1 scene in a local Viser browser viewer."""
+
 import sys
 from pathlib import Path
 

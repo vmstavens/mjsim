@@ -1,60 +1,23 @@
 import hashlib
 import re
-import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, List, Literal, Optional, Sequence
-from xml.dom import minidom
+from typing import Any, Literal
 
 import mujoco as mj
 import numpy as np
 
 
-_SPEC_XML_STRINGS: dict[int, str] = {}
-
-
 def _to_xml_string(self) -> str:
-    xml_string = _SPEC_XML_STRINGS.get(id(self), getattr(self, "_xml_string", None))
-    if xml_string is not None:
-        return xml_string
+    """Compatibility alias for MuJoCo's spec export API."""
     return self.to_xml()
 
 
-def _spec_from_string(xml_str: str) -> mj.MjSpec:
-    """
-    Build an MjSpec from XML while keeping the original XML string around.
-    """
-    spec = mj.MjSpec().from_string(xml_str)
-    try:
-        setattr(spec, "_xml_string", xml_str)
-    except Exception:
-        # Some MjSpec implementations disallow setting new attributes; ignore in that case.
-        pass
-    _SPEC_XML_STRINGS[id(spec)] = xml_str
-    try:
-        # Some bindings allow adding attributes to the class even if instances are frozen.
-        setattr(type(spec), "to_xml_string", _to_xml_string)
-    except Exception:
-        # As a last resort, wrap in a lightweight proxy with the expected method.
-        class _SpecProxy:
-            def __init__(self, inner, xml):
-                self._inner = inner
-                self._xml = xml
-
-            def __getattr__(self, name):
-                return getattr(self._inner, name)
-
-            def to_xml_string(self):
-                return self._xml
-
-        return _SpecProxy(spec, xml_str)
-    return spec
-
-
 def _ensure_to_xml_string(spec: mj.MjSpec) -> mj.MjSpec:
-    _SPEC_XML_STRINGS.pop(id(spec), None)
     try:
-        setattr(type(spec), "to_xml_string", _to_xml_string)
-    except Exception:
+        type(spec).to_xml_string = _to_xml_string
+    except (AttributeError, TypeError):
+        # Older bindings may not permit adding a compatibility alias.
         pass
     return spec
 
@@ -85,9 +48,7 @@ def _enum_value(value: int | str, enum_type: Any, prefix: str, name: str) -> int
 
     key = value.strip().upper()
     key = key.replace("-", "_")
-    if key.startswith(f"{prefix}_"):
-        enum_name = key
-    elif key.startswith("MJ"):
+    if key.startswith(f"{prefix}_") or key.startswith("MJ"):
         enum_name = key
     else:
         enum_name = f"{prefix}_{key}"
@@ -734,12 +695,6 @@ def _warn_if_mesh_likely_millimeters(
     )
 
 
-def _xml_bool(value: bool | str) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
-
-
 def mesh(
     path: str | Path,
     model_name: str | None = None,
@@ -964,11 +919,7 @@ def mesh(
         )
 
     try:
-        setattr(
-            spec,
-            "_mesh_cache_path",
-            str(cache_path),
-        )
+        spec._mesh_cache_path = str(cache_path)
     except Exception:
         pass
 
@@ -1051,85 +1002,55 @@ def deformable_mesh(
             function_call="mjsim.deformable_mesh",
         )
 
-    mujoco = ET.Element("mujoco", model=model_name)
-    ET.SubElement(mujoco, "compiler", angle="radian", autolimits="true")
-    ET.SubElement(
-        mujoco,
-        "option",
-        solver="CG",
-        tolerance="1e-6",
-        timestep="0.001",
-        integrator="discrete",
-    )
-    ET.SubElement(mujoco, "size", memory="100M")
-
-    worldbody = ET.SubElement(mujoco, "worldbody")
-    flex_attrs = {
-        "type": "mesh",
-        "file": str(source_path.resolve()),
-        "name": mesh_name,
-        "dim": str(dim),
-        "dof": str(dof),
-        "mass": str(mass),
-        "radius": str(radius),
-        "rgba": " ".join(str(x) for x in _float_list(rgba, 4, (0.0, 0.7, 0.7, 1.0))),
-        "scale": " ".join(str(x) for x in scale_xyz),
-    }
-
+    if internal is not False and internal != "false":
+        raise ValueError("MuJoCo no longer supports internal flex contacts")
+    spec = mj.MjSpec()
+    spec.modelname = model_name
+    spec.compiler.degree = False
+    spec.option.solver = mj.mjtSolver.mjSOL_CG
+    spec.option.tolerance = 1e-6
+    spec.option.timestep = 0.001
+    spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+    spec.memory = 100 * 1024 * 1024
     flex_pos = _optional_vector(pos, 3, "pos")
     flex_euler = _optional_vector(euler, 3, "euler")
     flex_quat = _optional_vector(quat, 4, "quat")
-    if flex_pos is not None:
-        flex_attrs["pos"] = " ".join(str(x) for x in flex_pos)
     if flex_euler is not None:
-        flex_attrs["euler"] = " ".join(str(x) for x in flex_euler)
-    if flex_quat is not None:
-        flex_attrs["quat"] = " ".join(str(x) for x in flex_quat)
-
-    flexcomp = ET.SubElement(worldbody, "flexcomp", **flex_attrs)
-
-    elasticity_attrs = {
-        "young": str(young),
-        "poisson": str(poisson),
-        "damping": str(damping),
-    }
+        flex_quat = np.empty(4)
+        mj.mju_euler2Quat(flex_quat, flex_euler, "xyz")
+    flex = spec.worldbody.make_flex(
+        name=mesh_name,
+        type="mesh",
+        file=str(source_path.resolve()),
+        dim=dim,
+        dof=dof,
+        mass=mass,
+        radius=radius,
+        elastic2d=_parse_flex_elastic2d(elastic2d) if elastic2d is not None else 0,
+        scale=scale_xyz,
+        pos=flex_pos,
+        quat=flex_quat,
+    )
+    flex.rgba[:] = _float_list(rgba, 4, (0.0, 0.7, 0.7, 1.0))
+    flex.young, flex.poisson, flex.damping = young, poisson, damping
     if dim == 2:
-        elasticity_attrs["thickness"] = str(thickness)
+        flex.thickness = thickness
     if elastic2d is not None:
-        elasticity_attrs["elastic2d"] = str(elastic2d)
-    ET.SubElement(flexcomp, "elasticity", **elasticity_attrs)
-
-    # MuJoCo 3.15 removed internal flex contacts; keep accepting the old
-    # disabled default without emitting an attribute the parser rejects.
-    if _xml_bool(internal) != "false":
-        raise ValueError("MuJoCo no longer supports internal flex contacts")
-    contact_attrs = {"selfcollide": str(selfcollide)}
+        flex.elastic2d = _parse_flex_elastic2d(elastic2d)
+    flex.selfcollide = _parse_flex_selfcollide(selfcollide)
     if condim is not None:
-        contact_attrs["condim"] = str(condim)
+        flex.condim = condim
     if solref is not None:
-        contact_attrs["solref"] = " ".join(
-            str(x) for x in _float_list(solref, 2, (0.01, 1.0))
-        )
+        flex.solref[:] = _float_list(solref, 2, (0.01, 1.0))
     if solimp is not None:
-        contact_attrs["solimp"] = " ".join(
-            str(x) for x in _float_list(solimp, 3, (0.95, 0.99, 0.0001))
-        )
-    ET.SubElement(flexcomp, "contact", **contact_attrs)
-
-    try:
-        ET.indent(mujoco)
-        xml_str = ET.tostring(mujoco, encoding="unicode", method="xml")
-    except AttributeError:
-        xml_str = minidom.parseString(
-            ET.tostring(mujoco, encoding="unicode")
-        ).toprettyxml(indent="  ")
-
-    return _spec_from_string(xml_str)
+        values = _float_list(solimp, 3, (0.95, 0.99, 0.0001))
+        flex.solimp[:3] = values
+    return _ensure_to_xml_string(spec)
 
 
 def dlo(
     model_name: str = "rope",
-    prefix: Optional[str] = None,
+    prefix: str | None = None,
     n_segments: int = 10,
     length: float = 1.0,
     spacing: Sequence[float] | float | None = None,
@@ -1198,7 +1119,7 @@ def dlo(
 def dqo(
     model_name: str,
     prefix: str,
-    count: List[int],
+    count: list[int],
     size: float,
     initial: str,
     stretch: float,
@@ -1416,7 +1337,7 @@ def dmo(**kwargs) -> mj.MjSpec:
 
 def cable(
     model_name: str = "cable",
-    prefix: Optional[str] = None,
+    prefix: str | None = None,
     curve: str = "0 s 0",
     n_segments: int = 10,
     twist: float = 60000.0,
@@ -1517,45 +1438,82 @@ def cable(
             f"Unsupported native cable options: {', '.join(sorted(kw_args))}"
         )
 
-    def xml_value(value):
-        return (
-            value
-            if isinstance(value, str)
-            else " ".join(map(str, np.atleast_1d(value)))
+    spec = mj.MjSpec()
+    spec.modelname = model_name
+    spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+    spec.option.solver = mj.mjtSolver.mjSOL_CG
+    spec.option.noslip_iterations = 0
+    pinned = 2 if initial == "none" else 1 if initial == "ball" else 0
+    vertex_bodies = []
+    vertex_offsets = np.zeros_like(xyz)
+    vertex_mass = mass / len(xyz)
+    for i, point in enumerate(xyz):
+        if i < pinned:
+            vertex_bodies.append("world")
+            vertex_offsets[i] = point
+            continue
+        body_name = f"{name}_{i}"
+        vertex_bodies.append(body_name)
+        body = spec.worldbody.add_body(
+            name=body_name,
+            pos=point,
+            mass=vertex_mass,
+            inertia=[vertex_mass * 0.005**2 * 2 / 3] * 3,
+            explicitinertial=1,
+            ipos=[0, 0, 0],
         )
-
-    root = ET.Element("mujoco", model=model_name)
-    ET.SubElement(
-        root, "option", integrator="discrete", solver="CG", noslip_iterations="0"
-    )
-    world = ET.SubElement(root, "worldbody")
-    rod = ET.SubElement(
-        world,
-        "flexcomp",
+        for axis in np.eye(3):
+            body.add_joint(type=mj.mjtJoint.mjJNT_SLIDE, axis=axis)
+    # Native elastic rods have one material-frame twist DOF per edge.
+    twist_inertia = mass / (len(xyz) - 1) * segment_size**2 / 2
+    for i in range(len(xyz) - 1):
+        if initial == "none" and i == 0:
+            continue
+        suffix = str(i) if i < len(xyz) - 2 else ""
+        twist_name = f"{name}_twist_{suffix}" if suffix else f"{name}_twist"
+        body = spec.worldbody.add_body(
+            name=twist_name,
+            mass=1e-9,
+            inertia=[twist_inertia] * 3,
+            explicitinertial=1,
+            ipos=[0, 0, 0],
+        )
+        body.add_joint(name=twist_name, type=mj.mjtJoint.mjJNT_HINGE, axis=[1, 0, 0])
+    edges = np.column_stack((np.arange(len(xyz) - 1), np.arange(1, len(xyz)))).ravel()
+    flex = spec.add_flex(
         name=name,
-        type="direct",
-        dim="1",
-        point=xml_value(xyz.ravel()),
-        element=xml_value(
-            np.column_stack((np.arange(len(xyz) - 1), np.arange(1, len(xyz)))).ravel()
-        ),
-        radius=str(segment_size),
-        mass=str(mass),
-        rgba=xml_value(rgba),
+        dim=1,
+        radius=segment_size,
+        rgba=_float_list(rgba, 4, (0.2, 0.2, 0.2, 1)),
+        vertbody=vertex_bodies,
+        vert=vertex_offsets.ravel() if pinned else [],
+        elem=edges,
+        young=bend,
+        shear=twist,
+        damping=damping,
+        selfcollide=mj.mjtFlexSelf.mjFLEXSELF_NONE,
     )
-    ET.SubElement(rod, "edge", equality="true")
-    ET.SubElement(
-        rod, "elasticity", young=str(bend), shear=str(twist), damping=str(damping)
-    )
-    ET.SubElement(
-        rod,
-        "contact",
-        selfcollide="none",
-        **{k: xml_value(v) for k, v in contact.items()},
-    )
-    if initial != "free":
-        ET.SubElement(rod, "pin", id="0 1" if initial == "none" else "0")
-    spec = _spec_from_string(ET.tostring(root, encoding="unicode"))
+    for key, value in contact.items():
+        if key in {"friction", "solref", "solimp"}:
+            default = {
+                "friction": (1, 0.005, 0.0001),
+                "solref": (0.02, 1),
+                "solimp": (0.9, 0.95, 0.001, 0.5, 2),
+            }[key]
+            parts = value.split() if isinstance(value, str) else np.atleast_1d(value)
+            values = [float(v) for v in parts]
+            if len(values) > len(default):
+                raise ValueError(f"Too many {key} values")
+            getattr(flex, key)[:] = values + list(default[len(values) :])
+        else:
+            setattr(
+                flex,
+                key,
+                int(value)
+                if key in {"condim", "contype", "conaffinity", "priority"}
+                else float(value),
+            )
+    spec.add_equality(type=mj.mjtEq.mjEQ_FLEX, name1=name)
     for i, label in ((0, "first"), (len(xyz) - 1, "last")):
         body = spec.body(f"{name}_{i}")
         if body is None:  # Pinned vertices attach directly to world.
@@ -1574,7 +1532,7 @@ def cable(
 
 def cloth(
     model_name: str = "cloth",
-    prefix: Optional[str] = None,
+    prefix: str | None = None,
     width_segments: int = 5,
     height_segments: int = 5,
     width: float = 0.2,
@@ -1683,7 +1641,7 @@ def cloth(
 
 def jello(
     model_name: str = "jello",
-    prefix: Optional[str] = None,
+    prefix: str | None = None,
     count: Sequence[int] = (4, 4, 4),
     spacing: Sequence[float] | float = (0.1, 0.1, 0.1),
     mass: float = 25.0,
@@ -1819,7 +1777,7 @@ def replicate(
     **kwargs,
 ) -> mj.MjSpec:
     """
-    Create a replicated geometry model using MuJoCo's ``replicate`` element.
+    Create repeated geometries with MuJoCo specifications.
 
     This function generates multiple copies of a geometry with specified separation
     and transformation between each copy.
@@ -1865,44 +1823,65 @@ def replicate(
         f"Invalid geom_type: {geom_type}"
     )
 
-    # Create XML structure
-    mujoco = ET.Element("mujoco", model=model_name)
-    worldbody = ET.SubElement(mujoco, "worldbody")
-
-    # Keep the initial pose separate from the incremental rotation.
-    body = ET.SubElement(worldbody, "body", pos=pos)
-
-    replicas = ET.SubElement(
-        body,
-        "replicate",
-        count=str(count),
-        offset=sep.strip() or "0 0 0",
-        euler=euler,
-    )
-
-    # Create geom with specified attributes and any additional kwargs
-    geom_attribs = {
-        "type": geom_type,
-        "pos": geom_pos,
-        "size": geom_size,
-        "friction": geom_friction,
-        "solref": geom_solref,
+    # Accumulate each offset in the previous copy's rotated frame, matching
+    # MuJoCo's replicate transform convention without constructing MJCF.
+    spec = mj.MjSpec()
+    spec.modelname = model_name
+    body = spec.worldbody.add_body(pos=_float_list(pos, 3, (0, 0, 0)))
+    step_euler = np.deg2rad(_float_list(euler, 3, (0, 0, 0)))
+    offset = np.asarray(_float_list(sep, 3, (0, 0, 0)))
+    position = np.zeros(3)
+    orientation = np.array([1.0, 0, 0, 0])
+    local_pos = np.asarray(_float_list(geom_pos, 3, (0, 0, 0)))
+    options = {}
+    vector_fields = {
+        "rgba": 4,
+        "friction": 3,
+        "solref": 2,
+        "solimp": 5,
+        "fromto": 6,
+        "pos": 3,
+        "size": 3,
+        "quat": 4,
+        "euler": 3,
+        "axisangle": 4,
+        "xyaxes": 6,
+        "zaxis": 3,
+        "surfacevel": 6,
     }
-
-    # Add any additional geom attributes from kwargs
+    int_fields = {"condim", "contype", "conaffinity", "group", "priority"}
     for key, value in kwargs.items():
-        geom_attribs[key] = str(value)
-
-    ET.SubElement(replicas, "geom", name=prefix, **geom_attribs)
-
-    # Convert to string with pretty printing
-    try:
-        ET.indent(mujoco)
-        xml_str = ET.tostring(mujoco, encoding="unicode", method="xml")
-    except AttributeError:
-        xml_str = minidom.parseString(ET.tostring(mujoco)).toprettyxml(indent="  ")
-
-    return _spec_from_string(xml_str)
+        key = key.removeprefix("geom_")
+        if key in vector_fields:
+            options[key] = _float_list(
+                value, vector_fields[key], [0] * vector_fields[key]
+            )
+        elif key in int_fields:
+            options[key] = int(value)
+        elif key in {"material", "meshname", "hfieldname"}:
+            options[key] = str(value)
+        elif key == "type":
+            options[key] = _geom_type(value, "geom_type")
+        else:
+            options[key] = float(value)
+    for i in range(count):
+        rotation = np.empty(9)
+        mj.mju_quat2Mat(rotation, orientation)
+        rotation = rotation.reshape(3, 3)
+        geom_options = {
+            "name": f"{prefix}{i:0{len(str(count))}d}",
+            "type": _geom_type(geom_type, "geom_type"),
+            "pos": position + rotation @ local_pos,
+            "quat": orientation,
+            "size": _float_list(geom_size, 3, (0, 0, 0)),
+            "friction": _float_list(geom_friction, 3, (0.2, 0.2, 0.2)),
+            "solref": _float_list(geom_solref, 2, (0.000000001, 1)),
+        }
+        geom_options.update(options)
+        body.add_geom(**geom_options)
+        position += rotation @ offset
+        mj.mju_euler2Quat(orientation, (i + 1) * step_euler, "xyz")
+    return _ensure_to_xml_string(spec)
 
 
 def pipe(

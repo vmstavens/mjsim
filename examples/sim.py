@@ -1,3 +1,5 @@
+"""Build a minimal UR5e and Robotiq gripper scene with MjSpec."""
+
 import mujoco as mj
 import mujoco.viewer
 from physics.palette import apply_palette
@@ -35,18 +37,8 @@ class Sim:
 
         return m, d
 
-    def cb(self, key: int) -> None:
-        pass
-
     def run(self) -> None:
-
-        with mujoco.viewer.launch_passive(
-            self.m, self.d, key_callback=self.cb
-        ) as viewer:
-            while viewer.is_running():
-                mj.mj_step(self.m, self.d)
-
-                viewer.sync()
+        mujoco.viewer.launch(self.m, self.d)
 
 
 if __name__ == "__main__":

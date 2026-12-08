@@ -9,32 +9,28 @@ if os.environ.get("MJSIM_LIGHT_IMPORT") == "1":
     )
 
 
+def _ball_joint_model(mj, child_order):
+    spec = mj.MjSpec()
+    root = spec.worldbody.add_body(name="root")
+    root.add_joint(name="cable/j0", type=mj.mjtJoint.mjJNT_BALL)
+    root.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, size=[0.01], mass=0.01)
+    for name in child_order:
+        body = root.add_body(name=name)
+        body.add_joint(
+            name="cable/j1" if name == "link" else "other/j0",
+            type=mj.mjtJoint.mjJNT_BALL,
+        )
+        body.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, size=[0.01], mass=0.01)
+    return spec.compile()
+
+
 def test_curve_dlo_updates_only_prefixed_ball_joints():
     mj = pytest.importorskip("mujoco")
 
     from mjsim.utils.math import rotvec_to_quat
     from mjsim.utils.mj import curve_dlo
 
-    model = mj.MjModel.from_xml_string(
-        """
-        <mujoco>
-            <worldbody>
-            <body name="root">
-              <joint name="cable/j0" type="ball"/>
-              <geom type="sphere" size="0.01" mass="0.01"/>
-              <body name="link">
-                <joint name="cable/j1" type="ball"/>
-                <geom type="sphere" size="0.01" mass="0.01"/>
-              </body>
-              <body name="unrelated">
-                <joint name="other/j0" type="ball"/>
-                <geom type="sphere" size="0.01" mass="0.01"/>
-              </body>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-    )
+    model = _ball_joint_model(mj, ("link", "unrelated"))
     data = mj.MjData(model)
 
     curve_dlo(data, model, theta=0.6, phi=np.pi / 2, forward=False)
@@ -50,7 +46,7 @@ def test_curve_dlo_rejects_invalid_cable_count_even_without_matches():
 
     from mjsim.utils.mj import curve_dlo
 
-    model = mj.MjModel.from_xml_string("<mujoco/>")
+    model = mj.MjSpec().compile()
     data = mj.MjData(model)
 
     with pytest.raises(ValueError, match="num_cables must be > 0"):
@@ -62,26 +58,7 @@ def test_update_dlo_ref_updates_mj_model_ball_joints():
 
     from mjsim.utils.mj import update_dlo_ref
 
-    model = mj.MjModel.from_xml_string(
-        """
-        <mujoco>
-          <worldbody>
-            <body name="root">
-              <joint name="cable/j0" type="ball"/>
-              <geom type="sphere" size="0.01" mass="0.01"/>
-              <body name="other">
-                <joint name="other/j0" type="ball"/>
-                <geom type="sphere" size="0.01" mass="0.01"/>
-              </body>
-              <body name="link">
-                <joint name="cable/j1" type="ball"/>
-                <geom type="sphere" size="0.01" mass="0.01"/>
-              </body>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-    )
+    model = _ball_joint_model(mj, ("other", "link"))
     qpos = np.array(
         [
             0.0,

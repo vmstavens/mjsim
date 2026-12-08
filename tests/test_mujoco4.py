@@ -69,12 +69,19 @@ def test_curved_rod_reference_is_stress_free():
 
 
 def test_plastic_joint_keeps_permanent_set_and_restores():
-    model = mj.MjModel.from_xml_string("""
-      <mujoco><option gravity="0 0 0" integrator="implicitfast"/>
-        <worldbody><body><joint name="spring" type="slide" stiffness="100" springyield="0.01" damping="2"/>
-          <geom size=".02" mass="1"/></body></worldbody>
-      </mujoco>
-    """)
+    spec = mj.MjSpec()
+    spec.option.gravity[:] = 0
+    spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+    body = spec.worldbody.add_body()
+    body.add_joint(
+        name="spring",
+        type=mj.mjtJoint.mjJNT_SLIDE,
+        stiffness=[100],
+        springyield=0.01,
+        damping=[2],
+    )
+    body.add_geom(size=[0.02], mass=1)
+    model = spec.compile()
     data = mj.MjData(model)
     data.qfrc_applied[0] = 3
     mj.mj_step(model, data, nstep=300)
@@ -114,13 +121,30 @@ def test_speculative_contacts_prevent_tunneling():
     assert position(True) < 0
 
 
-def test_replicate_and_pipe_use_native_replicate():
+def test_replicate_and_pipe_build_geometries_with_specs():
     model = replicate(
         count=4, sep="0.1 0 0", geom_type="sphere", geom_size="0.01"
     ).compile()
     assert model.ngeom == 4
     np.testing.assert_allclose(model.geom_pos[:, 0], [0, 0.1, 0.2, 0.3])
     assert pipe(count=8).compile().ngeom == 8
+
+
+def test_replicate_preserves_rotated_offsets():
+    model = replicate(
+        count=3,
+        sep="0 0 .1",
+        euler="12 20 30",
+        geom_type="capsule",
+        geom_size=".01 .1",
+        geom_pos=".2 .1 0",
+    ).compile()
+    np.testing.assert_allclose(
+        model.geom_pos[2], [0.04446506, 0.18787338, 0.27483429], atol=1e-8
+    )
+    np.testing.assert_allclose(
+        model.geom_quat[2], [0.76045926, 0.33647114, 0.19203895, 0.5211621], atol=1e-8
+    )
 
 
 @pytest.mark.parametrize("threads", [1, 3])

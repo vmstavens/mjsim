@@ -6,24 +6,17 @@ import pytest
 
 def _keyframe_model():
     mj = pytest.importorskip("mujoco")
-    xml = """
-    <mujoco>
-        <worldbody>
-            <body name="box">
-                <joint name="slide" type="slide" axis="1 0 0"/>
-                <geom name="box_geom" type="box" size="0.05 0.05 0.05"/>
-            </body>
-        </worldbody>
-        <actuator>
-            <motor name="slide_motor" joint="slide"/>
-        </actuator>
-        <keyframe>
-            <key name="home" qpos="0.25" qvel="0.5" ctrl="0.1"/>
-            <key name="away" qpos="1.0" qvel="-0.25" ctrl="-0.1"/>
-        </keyframe>
-    </mujoco>
-    """
-    return mj, mj.MjModel.from_xml_string(xml)
+    spec = mj.MjSpec()
+    body = spec.worldbody.add_body(name="box")
+    body.add_joint(name="slide", type=mj.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0])
+    body.add_geom(name="box_geom", type=mj.mjtGeom.mjGEOM_BOX, size=[0.05] * 3)
+    motor = spec.add_actuator(
+        name="slide_motor", target="slide", trntype=mj.mjtTrn.mjTRN_JOINT
+    )
+    motor.set_to_motor()
+    spec.add_key(name="home", qpos=[0.25], qvel=[0.5], ctrl=[0.1])
+    spec.add_key(name="away", qpos=[1], qvel=[-0.25], ctrl=[-0.1])
+    return mj, spec.compile()
 
 
 def test_set_state_resets_data_from_named_keyframe() -> None:

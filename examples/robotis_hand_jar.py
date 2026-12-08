@@ -1,12 +1,10 @@
 """Robotis HX5-D20 hand over a passive jar lid, with native 3x3 tactile grids.
 
 Run: python examples/robotis_hand_jar.py [--ik] [--headless]
-C/O curl/open all five fingers; actuator sliders control individual joints.
-Up/Down move the mount by 2 mm. T toggles sensing volumes, P prints readings,
-and R resets. Ctrl + right-drag applies forces to the lid.
-I toggles MINK fingertip IK. Double-click a target sphere, then Ctrl + right-drag
-to move it (Shift selects the other translation plane). Manual controls are
-overwritten while IK is enabled. The overlay shows normal forces in newtons.
+Use the Actuation panel to control individual joints. Add --ik to track
+fingertip targets: double-click a target sphere, then Ctrl + right-drag to move
+it. The overlay displays the native normal forces in newtons.
+
 """
 
 import argparse
@@ -22,7 +20,7 @@ CONTROL_DT = 0.01
 
 
 def build_model():
-    model = mj.MjModel.from_xml_path(str(SCENE))
+    model = mj.MjSpec.from_file(str(SCENE)).compile()
     data = mj.MjData(model)
     mj.mj_forward(model, data)
     return model, data
@@ -107,14 +105,10 @@ def main():
     model, data = build_model()
     tactile = FingertipTactile(model, data)
     ik = None
-
-    def enable_ik():
+    if args.ik:
         from robotis_hand_ik import HandIK
 
-        return HandIK(model, data)
-
-    if args.ik:
-        ik = enable_ik()
+        ik = HandIK(model, data)
     if args.headless:
         for _ in range(100):
             step(model, data, ik)
@@ -130,58 +124,23 @@ def main():
         )
         return
 
-    import glfw
     import mujoco.viewer
 
-    mount = model.body("hand_base_right")
-    initial_pos = mount.pos.copy()
-    pending = []
     print(__doc__)
-    with mujoco.viewer.launch_passive(
-        model, data, key_callback=pending.append
-    ) as viewer:
+    with mujoco.viewer.launch_passive(model, data) as viewer:
         viewer.cam.lookat[:] = [0.04, 0.02, 0.2]
         viewer.cam.distance = 0.6
         viewer.cam.azimuth = 135
         viewer.cam.elevation = -30
-        viewer.opt.sitegroup[3] = 0
+        viewer.opt.sitegroup[3] = 1
         viewer.opt.geomgroup[4] = int(ik is not None)
         while viewer.is_running():
             start = time.monotonic()
             with viewer.lock():
-                while pending:
-                    key = pending.pop(0)
-                    if key == glfw.KEY_R:
-                        mj.mj_resetData(model, data)
-                        mount.pos[:] = initial_pos
-                        mj.mj_forward(model, data)
-                        if ik is not None:
-                            ik.reset()
-                    elif key == glfw.KEY_I:
-                        ik = enable_ik() if ik is None else None
-                        viewer.opt.geomgroup[4] = int(ik is not None)
-                        print(f"IK {'enabled' if ik is not None else 'disabled'}")
-                    elif key in (glfw.KEY_UP, glfw.KEY_DOWN):
-                        mount.pos[2] += 0.002 if key == glfw.KEY_UP else -0.002
-                        mj.mj_forward(model, data)
-                        if ik is not None:
-                            ik.reset()
-                    elif key == glfw.KEY_T:
-                        viewer.opt.sitegroup[3] ^= 1
-                    elif key in (glfw.KEY_C, glfw.KEY_O) and ik is None:
-                        curl_fingers(model, data, 0.1 if key == glfw.KEY_C else -0.1)
-                    elif key == glfw.KEY_P:
-                        print(tactile.text())
-                        print(
-                            "lid angle/velocity:",
-                            data.sensor("lid_angle").data,
-                            data.sensor("lid_velocity").data,
-                        )
                 step(model, data, ik)
                 tactile.color_sites()
                 overlay = tactile.text()
                 overlay += f"\nLid: {data.sensor('lid_angle').data[0]:.3f} rad"
-                overlay += f"\nIK: {'on' if ik is not None else 'off'}"
             viewer.set_texts(
                 (
                     mj.mjtFontScale.mjFONTSCALE_100,

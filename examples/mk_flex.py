@@ -1,3 +1,5 @@
+"""Compare MuJoCo rope, cloth, volumetric, and custom-mesh flex objects."""
+
 from __future__ import annotations
 
 import argparse

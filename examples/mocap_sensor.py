@@ -1,3 +1,7 @@
+"""Compare a welded body’s force sensor readings with its expected support load."""
+
+import time
+
 import mujoco as mj
 import mujoco.viewer
 import numpy as np
@@ -100,9 +104,6 @@ class Sim:
 
         return m, d
 
-    def cb(self, key: int) -> None:
-        pass
-
     def site_force_sensor(self):
         """Return the raw MuJoCo site force sensor reading.
 
@@ -171,31 +172,26 @@ class Sim:
             f"support moment y about COM ~= {self.expected_torque_y:.1f} N*m"
         )
 
-        with mujoco.viewer.launch_passive(
-            self.m, self.d, key_callback=self.cb
-        ) as viewer:
+        with mujoco.viewer.launch_passive(self.m, self.d) as viewer:
+            next_report = 0.0
             while viewer.is_running():
-                mj.mj_step(self.m, self.d)
-
-                f = self.site_force_sensor()
-                wrench = self.ball_constraint_wrench()
-                constraint_force = wrench[:3]
-                support_moment = self.support_moment_about_com(constraint_force)
-
-                print(
-                    "site force sensor: "
-                    f"{f[0]:.4f}, {f[1]:.4f}, {f[2]:.4f} | "
-                    "ball constraint force: "
-                    f"{constraint_force[0]:.4f}, "
-                    f"{constraint_force[1]:.4f}, "
-                    f"{constraint_force[2]:.4f} | "
-                    "support moment about COM: "
-                    f"{support_moment[0]:.4f}, "
-                    f"{support_moment[1]:.4f}, "
-                    f"{support_moment[2]:.4f}"
-                )
-
+                start = time.monotonic()
+                with viewer.lock():
+                    mj.mj_step(self.m, self.d, nstep=10)
+                    if self.d.time >= next_report:
+                        force = self.site_force_sensor()
+                        constraint = self.ball_constraint_wrench()[:3]
+                        moment = self.support_moment_about_com(constraint)
+                        print(
+                            f"site force {force.round(3)} N | "
+                            f"constraint force {constraint.round(3)} N | "
+                            f"moment about COM {moment.round(3)} N m"
+                        )
+                        next_report = self.d.time + 0.2
                 viewer.sync()
+                time.sleep(
+                    max(0, 10 * self.m.opt.timestep - (time.monotonic() - start))
+                )
 
 
 if __name__ == "__main__":

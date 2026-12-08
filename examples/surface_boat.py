@@ -8,7 +8,6 @@ site thrusters move a free body. This is not a fluid-particle or CFD simulation.
 
 import argparse
 import time
-from collections import deque
 
 import mujoco as mj
 import numpy as np
@@ -444,26 +443,27 @@ def target(t):
     return np.array([-0.8 * np.cos(phase), 0.8 * np.sin(phase)])
 
 
-def step(model, data, waves=True):
+def step(model, data, waves=True, auto=True):
+    """Apply buoyancy and drag, optionally steering towards the route."""
     fluid_forces(model, data, waves)
-    body_id = model.body("boat").id
-    rotation = data.xmat[body_id].reshape(3, 3)
-    velocity = np.empty(6)
-    mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, body_id, velocity, 0)
-    pos = data.xpos[body_id]
-    difference = target(data.time) - pos[:2]
-    bearing = np.arctan2(difference[1], difference[0])
-    yaw = np.arctan2(rotation[1, 0], rotation[0, 0])
-    error = np.arctan2(np.sin(bearing - yaw), np.cos(bearing - yaw))
-    forward_velocity = (rotation.T @ velocity[3:])[0]
-    forward = np.clip(
-        6 * np.linalg.norm(difference) * np.cos(error) - 3 * forward_velocity, -2, 4
-    )
-    yaw_torque = np.clip(0.7 * error - 0.3 * velocity[2], -0.6, 0.6)
-    data.actuator("port").ctrl[0] = np.clip((forward - yaw_torque / 0.10) / 2, -5, 5)
-    data.actuator("starboard").ctrl[0] = np.clip(
-        (forward + yaw_torque / 0.10) / 2, -5, 5
-    )
+    if auto:
+        body_id = model.body("boat").id
+        rotation = data.xmat[body_id].reshape(3, 3)
+        velocity = np.empty(6)
+        mj.mj_objectVelocity(model, data, mj.mjtObj.mjOBJ_BODY, body_id, velocity, 0)
+        difference = target(data.time) - data.xpos[body_id, :2]
+        bearing = np.arctan2(difference[1], difference[0])
+        yaw = np.arctan2(rotation[1, 0], rotation[0, 0])
+        error = np.arctan2(np.sin(bearing - yaw), np.cos(bearing - yaw))
+        forward_velocity = (rotation.T @ velocity[3:])[0]
+        forward = np.clip(
+            6 * np.linalg.norm(difference) * np.cos(error) - 3 * forward_velocity, -2, 4
+        )
+        yaw_torque = np.clip(0.7 * error - 0.3 * velocity[2], -0.6, 0.6)
+        data.actuator("port").ctrl[0] = np.clip((forward - yaw_torque / 0.10) / 2, -5, 5)
+        data.actuator("starboard").ctrl[0] = np.clip(
+            (forward + yaw_torque / 0.10) / 2, -5, 5
+        )
     mj.mj_step(model, data)
 
 
@@ -505,67 +505,12 @@ def read_instruments(model, data, waves=True):
     }
 
 
-def instrument_plot(history):
-    """Draw two six-second traces into an RGB image for the viewer overlay."""
-    import cv2
-
-    image = np.full((150, 620, 3), (17, 24, 29), dtype=np.uint8)
-    text_color = (215, 225, 228)
-    grid_color = (55, 74, 80)
-    colors = ((255, 166, 87), (94, 204, 230))
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    samples = np.asarray(history, dtype=float)
-    for index, (title, names, limit, columns) in enumerate(
-        (
-            ("ATTITUDE  /  deg", ("Roll", "Pitch"), 12, (1, 2)),
-            ("VERTICAL MOTION  /  cm", ("GPS", "Wave"), 8, (3, 4)),
-        )
-    ):
-        left = index * 310
-        x0, x1 = left + 35, left + 297
-        y0, y1 = 43, 122
-        cv2.putText(
-            image, title, (left + 10, 17), font, 0.43, text_color, 1, cv2.LINE_AA
-        )
-        for line, name in enumerate(names):
-            cv2.putText(
-                image,
-                name,
-                (left + 175 + line * 62, 17),
-                font,
-                0.38,
-                colors[line],
-                1,
-                cv2.LINE_AA,
-            )
-        for y, label in ((y0, str(limit)), ((y0 + y1) // 2, "0"), (y1, str(-limit))):
-            cv2.line(image, (x0, y), (x1, y), grid_color, 1)
-            cv2.putText(
-                image, label, (left + 4, y + 4), font, 0.34, text_color, 1, cv2.LINE_AA
-            )
-        cv2.putText(image, "-6 s", (x0, 142), font, 0.34, text_color, 1, cv2.LINE_AA)
-        cv2.putText(
-            image, "now", (x1 - 22, 142), font, 0.34, text_color, 1, cv2.LINE_AA
-        )
-        if len(samples) >= 2:
-            x = x1 + (samples[:, 0] - samples[-1, 0]) / 6 * (x1 - x0)
-            for line, column in enumerate(columns):
-                y = (y0 + y1) / 2 - samples[:, column] / limit * (y1 - y0) / 2
-                points = np.column_stack(
-                    (np.clip(x, x0, x1), np.clip(y, y0, y1))
-                ).astype(np.int32)
-                cv2.polylines(image, [points], False, colors[line], 2, cv2.LINE_AA)
-    return image
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--duration", type=float, default=None)
     parser.add_argument("--calm", action="store_true", help="disable travelling waves")
-    parser.add_argument(
-        "--no-overlay", action="store_true", help="hide the instruments and plots"
-    )
+    parser.add_argument("--auto", action="store_true", help="steer around the buoys")
     args = parser.parse_args()
     if args.duration is not None and (
         not np.isfinite(args.duration) or args.duration <= 0
@@ -575,7 +520,7 @@ def main():
     data = reset(model)
     if args.headless:
         while data.time < (args.duration if args.duration is not None else 10):
-            step(model, data, waves=not args.calm)
+            step(model, data, waves=not args.calm, auto=args.auto)
             if np.any(data.warning.number) or not np.isfinite(data.qpos).all():
                 raise RuntimeError("Invalid boat simulation")
         readings = read_instruments(model, data, waves=not args.calm)
@@ -586,69 +531,17 @@ def main():
         return
     import mujoco.viewer
 
-    with mujoco.viewer.launch_passive(model, data, show_right_ui=False) as viewer:
+    with mujoco.viewer.launch_passive(model, data, show_right_ui=True) as viewer:
         viewer.cam.lookat[:] = CAMERA[0]
         viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = CAMERA[1:]
-        history = deque(maxlen=121)
-        next_sample = 0.0
         while viewer.is_running() and (
             args.duration is None or data.time < args.duration
         ):
             start = time.monotonic()
             with viewer.lock():
                 for _ in range(round(0.016 / model.opt.timestep)):
-                    step(model, data, waves=not args.calm)
+                    step(model, data, waves=not args.calm, auto=args.auto)
                 update_camera(model, data, viewer.cam)
-                if not args.no_overlay and data.time >= next_sample:
-                    readings = read_instruments(model, data, waves=not args.calm)
-                    now = data.time
-                else:
-                    readings = None
-            if readings is not None:
-                history.append(
-                    (
-                        now,
-                        readings["roll"],
-                        readings["pitch"],
-                        100 * readings["heave"],
-                        100 * readings["wave"],
-                    )
-                )
-                position = readings["position"]
-                viewer.set_texts(
-                    (
-                        mj.mjtFontScale.mjFONTSCALE_100,
-                        mj.mjtGridPos.mjGRID_TOPLEFT,
-                        (
-                            f"GPS  E {position[0]:+.2f}  N {position[1]:+.2f} m\n"
-                            f"Speed {readings['speed']:.2f} m/s   Heading {round(readings['heading']) % 360:03d} deg\n"
-                            f"IMU  Roll {readings['roll']:+.1f}  Pitch {readings['pitch']:+.1f} deg\n"
-                            f"Gyro Z {np.degrees(readings['gyro'][2]):+.1f} deg/s   "
-                            f"Accel {np.linalg.norm(readings['acceleration']):.1f} m/s^2"
-                        ),
-                        "",
-                    )
-                )
-                while next_sample <= now:
-                    next_sample += 0.05
-            if not args.no_overlay:
-                viewport = viewer.viewport
-                width = min(620, viewport.width - 20)
-                if width >= 450 and viewport.height >= 300 and history:
-                    import cv2
-
-                    height = round(150 * width / 620)
-                    plot = instrument_plot(history)
-                    if width != 620:
-                        plot = cv2.resize(
-                            plot, (width, height), interpolation=cv2.INTER_AREA
-                        )
-                    left = viewport.left + viewport.width - width - 10
-                    viewer.set_images(
-                        (mj.MjrRect(left, viewport.bottom + 10, width, height), plot)
-                    )
-                else:
-                    viewer.clear_images()
             viewer.sync()
             time.sleep(max(0, 0.016 - (time.monotonic() - start)))
 

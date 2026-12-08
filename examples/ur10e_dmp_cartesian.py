@@ -8,19 +8,15 @@ are position in meters and the last three are a rotation vector in radians.
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/mjsim-matplotlib")
-
-import glfw
 import mujoco as mj
 import numpy as np
 import spatialmath as sm
 import spatialmath.base as smb
-from physics.palette import COOL_GRAY, FLAME, OFF_WHITE, apply_palette, style_plot
+from physics.palette import apply_palette
 from robot_descriptions import ur10e_mj_description
 from scipy.spatial.transform import Rotation
 
@@ -30,7 +26,6 @@ from mjsim.ctrl import DMPCartesian
 
 EXAMPLES_DIR = Path(__file__).resolve().parent
 DEFAULT_CSV = EXAMPLES_DIR / "assets" / "demonstration.csv"
-DEFAULT_PLOT = Path("tmp") / "ur10e_dmp_tracking.png"
 DEFAULT_HOME_Q = np.array(
     [-0.33877165, -1.27340336, -2.21872163, -1.2085238, 1.6245724, -0.03443128]
 )
@@ -144,7 +139,7 @@ def _pose_from_tcp(
     return sm.SE3.Rt(rotation, attachment_pos, check=False)
 
 
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(
         self,
         *,
@@ -155,10 +150,7 @@ class Sim(ms.BaseSim):
         n_bfs: int = 80,
         playback_dt: float = 0.02,
         loop: bool = False,
-        plot_on_complete: bool = True,
-        plot_path: Path = DEFAULT_PLOT,
     ) -> None:
-        super().__init__()
         self.csv_path = csv_path
         self.pose_prefix = pose_prefix
         self.train_samples = train_samples
@@ -169,13 +161,6 @@ class Sim(ms.BaseSim):
         self.path_index = 0
         self.ik_failures = 0
         self.loop = loop
-        self.plot_on_complete = plot_on_complete
-        self.plot_path = plot_path
-        self.tracking_plotted = False
-        self.target_position_log: list[np.ndarray] = []
-        self.target_quaternion_log: list[np.ndarray] = []
-        self.actual_position_log: list[np.ndarray] = []
-        self.actual_quaternion_log: list[np.ndarray] = []
 
         self._model, self._data = self._build_scene()
         self.ur = ms.Robot(self.model, self.data, "ur/")
@@ -366,145 +351,21 @@ class Sim(ms.BaseSim):
         self.data.qvel[self.joint_dof_ids] = 0.0
         mj.mj_forward(self.model, self.data)
 
-    def _actual_tcp_pose(self) -> tuple[np.ndarray, np.ndarray]:
-        site_id = self.ur.info.site_ids[0]
-        rotation = self.data.site_xmat[site_id].reshape(3, 3).copy()
-        position = self.data.site_xpos[site_id] - rotation @ self.demo.tcp_to_attachment
-        quat_xyzw = Rotation.from_matrix(rotation).as_quat()
-        quaternion = np.array([quat_xyzw[3], quat_xyzw[0], quat_xyzw[1], quat_xyzw[2]])
-        return position.copy(), quaternion
+    def run(self) -> None:
+        """Play the solved joint path kinematically in the native viewer."""
+        import mujoco.viewer
 
-    def _record_tracking_sample(self, index: int) -> None:
-        actual_position, actual_quaternion = self._actual_tcp_pose()
-        self.target_position_log.append(self.dmp_positions[index].copy())
-        self.target_quaternion_log.append(self.dmp_quaternions[index].copy())
-        self.actual_position_log.append(actual_position)
-        self.actual_quaternion_log.append(actual_quaternion)
-
-    def _reset_tracking_log(self) -> None:
-        self.target_position_log.clear()
-        self.target_quaternion_log.clear()
-        self.actual_position_log.clear()
-        self.actual_quaternion_log.clear()
-        self.tracking_plotted = False
-
-    @staticmethod
-    def _relative_rotvecs(quaternions: np.ndarray, reference: Rotation) -> np.ndarray:
-        quaternions = _continuous_quaternions(quaternions)
-        rotations = Rotation.from_quat(
-            np.column_stack([quaternions[:, 1:], quaternions[:, 0]])
-        )
-        return (rotations * reference.inv()).as_rotvec()
-
-    def plot_tracking(self) -> None:
-        if not self.target_position_log:
-            print("No tracking samples recorded; skipping plot.")
-            return
-
-        try:
-            import matplotlib.pyplot as plt
-        except ImportError:
-            print("matplotlib is not installed; skipping tracking plot.")
-            return
-
-        target_p = np.asarray(self.target_position_log)
-        actual_p = np.asarray(self.actual_position_log)
-        target_q = _continuous_quaternions(np.asarray(self.target_quaternion_log))
-        actual_q = _continuous_quaternions(np.asarray(self.actual_quaternion_log))
-
-        t = np.arange(len(target_p)) * self.playback_dt
-        reference = Rotation.from_quat(
-            [target_q[0, 1], target_q[0, 2], target_q[0, 3], target_q[0, 0]]
-        )
-        target_r = self._relative_rotvecs(target_q, reference)
-        actual_r = self._relative_rotvecs(actual_q, reference)
-
-        pos_error = np.linalg.norm(actual_p - target_p, axis=1)
-        target_rotations = Rotation.from_quat(
-            np.column_stack([target_q[:, 1:], target_q[:, 0]])
-        )
-        actual_rotations = Rotation.from_quat(
-            np.column_stack([actual_q[:, 1:], actual_q[:, 0]])
-        )
-        ori_error = (target_rotations.inv() * actual_rotations).magnitude()
-
-        fig, axes = plt.subplots(3, 1, figsize=(10, 9), sharex=True)
-        labels = ("x", "y", "z")
-        colors = (FLAME[:3], OFF_WHITE[:3], COOL_GRAY[:3])
-        for axis, label in enumerate(labels):
-            axes[0].plot(t, target_p[:, axis], "--", color=colors[axis], label=f"target {label}")
-            axes[0].plot(t, actual_p[:, axis], color=colors[axis], label=f"actual {label}")
-        axes[0].set_ylabel("position [m]")
-        axes[0].grid(True, alpha=0.3)
-        axes[0].legend(ncol=3, fontsize="small")
-
-        for axis, label in enumerate(labels):
-            axes[1].plot(t, target_r[:, axis], "--", color=colors[axis], label=f"target r{label}")
-            axes[1].plot(t, actual_r[:, axis], color=colors[axis], label=f"actual r{label}")
-        axes[1].set_ylabel("relative rotvec [rad]")
-        axes[1].grid(True, alpha=0.3)
-        axes[1].legend(ncol=3, fontsize="small")
-
-        axes[2].plot(t, pos_error, color=FLAME[:3], label="position error [m]")
-        axes[2].plot(t, ori_error, color=OFF_WHITE[:3], linestyle="--", label="orientation error [rad]")
-        axes[2].set_xlabel("time [s]")
-        axes[2].set_ylabel("tracking error")
-        axes[2].grid(True, alpha=0.3)
-        axes[2].legend()
-
-        fig.suptitle("UR10e Cartesian DMP Tracking", color=OFF_WHITE[:3])
-        style_plot(fig, axes)
-        fig.tight_layout()
-        self.plot_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(self.plot_path, dpi=180)
-        print(f"Saved tracking plot to {self.plot_path}")
-        print(
-            "Tracking error: "
-            f"max position={np.max(pos_error):.4f} m, "
-            f"rms position={np.sqrt(np.mean(pos_error**2)):.4f} m, "
-            f"max orientation={np.max(ori_error):.4f} rad, "
-            f"rms orientation={np.sqrt(np.mean(ori_error**2)):.4f} rad"
-        )
-
-        if "agg" not in plt.get_backend().lower():
-            plt.ion()
-            fig.show()
-            fig.canvas.draw_idle()
-            fig.canvas.flush_events()
-
-    def keyboard_callback(self, key: int) -> None:
-        if key == glfw.KEY_P:
-            self.playing = not self.playing
-            print("Playback:", "running" if self.playing else "paused")
-        elif key == glfw.KEY_R:
-            self.path_index = 0
-            self._reset_tracking_log()
-            self._set_robot_q(self.q_path[0])
-            print("Reset DMP playback.")
-        elif key == glfw.KEY_T:
-            self.plot_tracking()
-
-    @ms.thread
-    def play_dmp_path(self, ss: ms.SimSync) -> None:
-        while True:
-            if self.playing:
-                index = self.path_index
-                self._set_robot_q(self.q_path[index])
-                self._record_tracking_sample(index)
-                self.path_index += 1
-
-                if self.path_index >= len(self.q_path):
-                    if self.loop:
-                        self.path_index = 0
-                        self._reset_tracking_log()
-                    else:
-                        self.playing = False
-                        self.path_index = len(self.q_path) - 1
-                        if self.plot_on_complete and not self.tracking_plotted:
-                            self.tracking_plotted = True
-                            self.plot_tracking()
-            ss.step()
-            time.sleep(self.playback_dt)
+        with mujoco.viewer.launch_passive(self.model, self.data) as viewer:
+            while viewer.is_running():
+                if self.playing:
+                    with viewer.lock():
+                        self._set_robot_q(self.q_path[self.path_index])
+                        self.path_index += 1
+                        if self.path_index >= len(self.q_path):
+                            self.path_index = 0 if self.loop else len(self.q_path) - 1
+                            self.playing = self.loop
+                viewer.sync()
+                time.sleep(self.playback_dt)
 
 
 def parse_args() -> argparse.Namespace:
@@ -520,8 +381,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-bfs", type=int, default=80)
     parser.add_argument("--playback-dt", type=float, default=0.02)
     parser.add_argument("--loop", action="store_true")
-    parser.add_argument("--no-plot", action="store_true")
-    parser.add_argument("--plot-path", type=Path, default=DEFAULT_PLOT)
     return parser.parse_args()
 
 
@@ -535,8 +394,6 @@ if __name__ == "__main__":
         n_bfs=args.n_bfs,
         playback_dt=args.playback_dt,
         loop=args.loop,
-        plot_on_complete=not args.no_plot,
-        plot_path=args.plot_path,
     )
     max_pos_err, max_ori_err = np.max(sim.ik_errors, axis=0)
     print(f"Loaded demonstration from {args.csv}")
@@ -547,7 +404,4 @@ if __name__ == "__main__":
     print(
         f"Max IK error: position={max_pos_err:.4f} m, orientation={max_ori_err:.4f} rad"
     )
-    print("Press P to pause/resume playback.")
-    print("Press R to restart playback.")
-    print("Press T to plot the current tracking log.")
-    sim.run(dyn=False)
+    sim.run()

@@ -45,7 +45,7 @@ uv run python examples/physics_gallery.py plastic_clay
 ```
 
 Both breakaway examples use native per-contact adhesion, not an adhesion
-actuator. Press **R** to replay; use `--adhesion 0` to disable adhesion, or
+actuator. Restart the example to replay; use `--adhesion 0` to disable adhesion, or
 `--headless --duration 3` for a run without a viewer. The twist example compares
 identical specimens side by side, with adhesion enabled only in the orange one.
 Its end layers are rigidly attached to clamps and the middle pieces are free.

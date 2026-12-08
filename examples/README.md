@@ -7,6 +7,54 @@ Run these commands from the repository root using `uv run`. It selects the
 project environment and synchronizes the dependencies declared in
 `pyproject.toml` and `uv.lock`; no virtual-environment activation is needed.
 
+[Interactive admittance controller](admittance_controller_gui.py): a UR10e
+moves its target in response to a measured contact wrench.
+
+```bash
+uv run python examples/admittance_controller_gui.py
+```
+
+Open `http://localhost:8080`, enable **Apply contact force**, and adjust the
+translational **mass**, **damping**, and **stiffness** sliders while it runs.
+The floating response panel plots the signed world-Z force in newtons and the
+actual and target world-Z displacements in millimetres. Orange is the target;
+off-white is the actual flange. Its translucent contact cylinder uses the UR
+model's wrist collision geometry, placed downstream of the force/torque sensor.
+The model uses a prescribed pusher and is illustrative, not a calibrated robot. See the
+[controller report](report.md) for equations and assumptions.
+
+Regenerate the README preview with:
+
+```bash
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py admittance_controller_gui --duration 7 --fps 10
+```
+
+[GelSight-style tactile sensor](gelsight_demo.py): a spherical indenter is
+controlled with the viewer's **indent** actuator slider. The inset shows the
+live tactile image. Closing the viewer saves the RGB camera image, tactile image,
+and estimated gel depth under `tmp/gelsight/`.
+
+```bash
+uv run python examples/gelsight_demo.py
+MUJOCO_GL=egl uv run python examples/gelsight_demo.py --headless
+```
+
+The translucent pad shows the virtual gel surface used by the sensor image.
+It is visual only: the ball physically contacts the rigid housing underneath,
+while the inset estimates indentation from camera depth. The housing and pad
+are hidden from the sensor camera while rendering. This is an optical
+approximation, not a calibrated soft-contact model; the image can show an
+indentation before the ball reaches the rigid housing. The simulated indentation
+retains the full depth visible to the sensor camera and does not model a rigid
+gel backing. The
+background and lighting are based on the older GelSight model; the [GelSight
+calibration project](https://github.com/ubi-coro/gelsight-calibration/blob/master/calibration/README.md#calibration-data-collection)
+shows a marker-free ball contact for comparison. Regenerate the gallery preview with:
+
+```bash
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py gelsight_demo --duration 6 --fps 10
+```
+
 [Snap fit](snap_fit.py): a V-shaped friction clip, built with `MjSpec`.
 A lid pivots on the left, while a V spring on the right holds it through contact
 pressure and friction. Its 44 short box segments have damped revolute joints,
@@ -18,27 +66,15 @@ uv run python examples/snap_fit.py
 ```
 
 An orange mocap handle carries a rounded finger and a three-axis force sensor.
-Double-click the **orange handle**, then **Ctrl + right-drag** to move it. For
-precise positioning, **A/D** moves left/right, **W/S** up/down and **Q/E** in depth,
-in 0.5 mm steps. The finger starts just to the right of the release tab.
-
-The overlay plots total force magnitude and the leftward pressing component in
-newtons over five seconds. Its peak reading samples every physics step. The
-sensor measures the rigid finger's support load, with its static weight removed;
-it includes contact with any part of the mechanism. **R** clears history and peak.
-Press **P** to play/replay the opening plan from the closed state. It resets the
-model and force history, settles for a second, presses the tab over two seconds,
-holds for a second, then opens the lid over five seconds. The finger follows the
-actual lid angle. Opening uses a separate hinge torque capped at **0.045 N m**;
-the plot measures only the finger load, not this hinge torque. The plan holds
-the lid open at the end. **X** stops the plan; a manual movement key also stops it.
-Before P is pressed, the model remains under manual control. Spring rigidities
-are `SUPPORT_RIGIDITY` and `CLIP_RIGIDITY` near the top of the file. These are illustrative simulation forces, not calibrated
-hardware measurements.
+Double-click the **orange handle**, then **Ctrl + right-drag** to move it.
+`finger_force()` reads the finger's support load with its static weight removed;
+it includes contact with any part of the mechanism. Spring rigidities are
+`SUPPORT_RIGIDITY` and `CLIP_RIGIDITY` near the top of the file. The forces
+are illustrative simulation values, not calibrated hardware measurements.
 
 [Opening video with force graph](media/snap_fit_opening.mp4) (720p, 30 fps).
-Regenerate it, the README GIF, and a CSV of the sensor readings using the same opening
-plan as the viewer:
+Regenerate it, the README GIF, and a CSV of the sensor readings using the
+recording script's automatic opening plan:
 
 ```bash
 MUJOCO_GL=egl uv run python examples/render_snap_fit.py
@@ -46,17 +82,15 @@ MUJOCO_GL=egl uv run python examples/render_snap_fit.py
 
 The simulation, video, and GIF use the shared carbon-and-flame palette. The GIF
 focuses on the mechanism for readability in the README table. The exporter
-requires `ffmpeg`. The larger viewer graph uses thicker lines;
-the finger weld uses a 1.5 ms response time and higher constraint impedance.
+requires `ffmpeg`. The finger weld uses a 1.5 ms response time and higher constraint impedance.
 
 
 [Airway and tendon-driven bronchoscope](bronchoscope.py): a flexible shaft above
 the tracheal inlet, with a translating, rotating base and a thinner tip steered by
-four pulling tendons. A lit camera at the tip provides a live video inset.
+four pulling tendons. A lit camera at the tip provides a first-person view.
 
 ```bash
 uv run python examples/bronchoscope.py
-uv run python examples/bronchoscope.py --manual
 uv run python examples/bronchoscope.py --auto
 uv run python examples/bronchoscope.py --show-collision
 uv run python examples/bronchoscope.py --no-collision
@@ -70,35 +104,20 @@ Regenerate the simulation-table preview, including its tip-camera inset:
 MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py bronchoscope --fps 10
 ```
 
-The simulation starts in **manual control**, with the tip 12 mm above the inlet,
-and waits for your input. `--manual` is also accepted explicitly. The optional
-`--auto` demo waits two seconds, then advances the base 60 mm over 24 seconds
-with a smooth start and stop, and holds about 48 mm inside the upper trachea.
-This demonstration stops before navigating the bronchial branches.
+The simulation starts in manual control, with the tip 12 mm above the inlet.
+Use the MuJoCo viewer's **Actuation** panel to translate and rotate the base or
+pull the four tendons. Select `tip_camera` in the camera menu to see the view
+from the tip. Tendon tensions range from 0 to 0.6 N; steering directions are
+relative to the rotating base. The insertion slider ranges from −0.25 m
+(advance) to +0.10 m (retract).
 
-Use **C** to switch the main viewport between the external and tip cameras,
-and **V** to hide/show the live inset. The camera has a 90-degree vertical field
-of view, a light on the last tip segment, and a near clipping distance of 0.1 mm.
-It moves and bends with the tip. The inset updates at approximately 10 Hz;
-`--camera-output` saves the final headless camera frame and needs an OpenGL backend
+The optional `--auto` sequence waits two seconds, then advances the base 60 mm
+over 24 seconds. It stops before navigating the bronchial branches. Use manual
+mode when operating the insertion slider. `--show-collision` reveals the
+collision surface; `--no-collision` disables it for comparison. The camera has
+a 90-degree vertical field of view and a light on the last tip segment.
+`--camera-output` saves a headless camera frame and needs an OpenGL backend
 such as EGL on Linux. Ordinary headless simulation needs no graphics context.
-
-Use **Up/Down** to translate the base by 5 mm along the entry axis, **Left/Right**
-to rotate it by 0.1 rad, and **W/S** or **A/D** to increase the opposing X or Y
-tendon tensions by 0.05 N.
-The depth joint and actuator allow **250 mm of insertion** and **100 mm of
-retraction** from the initial pose (`base_height`: −0.25 to +0.10 m). Negative
-commands advance the scope. The status display shows the 250 mm manual limit.
-Steering directions are relative to the rotating base. Each steering key releases
-the opposite tendon. **Space** releases all tendons, **R** resets to manual control,
-**P** pauses, and **T** stops/resumes automatic insertion from the current depth.
-**B** toggles the collision surface overlay. The status line reports airway-wall
-contact count and summed normal contact force in newtons.
-Manual movement or tendon input stops automatic insertion. The native viewer's
-actuator sliders also expose translation (metres), rotation (radians), and the
-four independent tendon tensions (0–0.6 N). Turn automatic insertion off with
-**T** before using sliders. Headless mode also defaults to manual control;
-add `--auto` to run the insertion sequence. Both modes check for simulation warnings.
 
 The default asset is the OBJ in `examples/assets/airways`; paths resolve relative
 to the script, so the example also runs from other working directories. The OBJ's
@@ -225,7 +244,7 @@ are not dynamic navigation tests.
 **radius and ulna** shapes surrounded by bonded **muscle, fat, and skin**.
 A rounded probe gently indents 1 mm above the radius, releases, then repeats
 between the bones. The native MuJoCo viewer shows measured upward probe force
-and a live force–indentation graph for both locations.
+and indentation measurements for both locations.
 
 ```bash
 uv run python examples/forearm_indentation.py
@@ -233,9 +252,8 @@ uv run python examples/forearm_indentation.py --headless --csv /tmp/forearm.csv
 uv run --extra dev pytest tests/test_forearm_indentation.py
 ```
 
-Press **1** to hide/show skin, **2** for fat, **3** for muscle, **E** for mesh
-edges, **P** to pause, and **R** to restart. Layers start translucent; hiding all
-three reveals the two bones. These switches affect visualization only. CSV
+Use the viewer's Visualization panel to inspect the translucent layers and
+mesh edges. CSV
 export contains time in seconds, measurement site, phase, indentation in metres,
 and signed world-z probe reaction in newtons. Positive force is upward.
 
@@ -293,8 +311,8 @@ timestep convergence studies, and validation against measurements.
 12 cm tall cylinder, with a **blue 3 cm radius core (25 kPa)** surrounded by an
 **orange coat extending to 6 cm radius (5 kPa)**. Both regions have density
 1000 kg/m³ and extend the full height; there are no soft end caps. The coat is
-translucent so the core is visible. Press **C** to hide/show the coat without
-changing physics, **P** to pause, **R** to repeat, or **E** to show mesh edges.
+translucent so the core is visible. Use the viewer's Visualization panel to
+inspect the layers and mesh edges.
 
 ```bash
 uv run python examples/heterogeneous_cylinder.py
@@ -323,7 +341,7 @@ are covered in `tests/test_heterogeneous_cylinder.py`.
 **orange soft upper half (5 kPa)** bonded to a **blue stiff lower half (25 kPa)**.
 Both have density **1000 kg/m³**. A plate slowly compresses the cube by 8 mm,
 holds, and lifts away. The native MuJoCo viewer reports each layer's percentage
-shortening; press **P** to pause, **R** to repeat, or **E** to show mesh edges.
+shortening. Use the viewer's Visualization panel to show mesh edges.
 
 ```bash
 uv run python examples/heterogeneous_cube.py
@@ -359,25 +377,14 @@ flexor actuator for each of the four fingers' PIP/DIP pairs. Run
 other sliders control the wrist, thumb, and finger bases; the thumb is not part
 of this coupling. The hand has 20 actuators. No automatic commands are sent.
 The ball is fixed on a pedestal within reach and can be pressed against.
-R resets the scene;
 `--headless` runs an uncommanded smoke check.
 
 The [grasp GIF](media/shadow_hand_tendon.gif) is generated by a separate
 recording-only trajectory; regenerate it with
 `MUJOCO_GL=egl uv run --with pillow python examples/render_shadow_hand_gif.py`.
 
-The live fingertip inset shows all four fingers and the thumb side by side;
-press H to hide or show it. Each outline is the convex silhouette of the actual
-distal mesh projected onto its x/z plane. The 17 dots show taxel centers in the
-same projection; a few centers lie slightly outside the mesh silhouette in the
-source asset. Orange arrows show the x/z components of force on
-the fingertip (each component is clipped at approximately 2.14 N). A
-cyan or pink dot indicates positive or negative out-of-plane y force, while
-a white dot means its magnitude is below 0.01 N. The inset reports the sum
-of the magnitudes of all 17 three-dimensional force vectors. The 3D taxel
-markers are transparent. The forces are the 100 Hz STF-inspired
-estimates described in the [tactile model notes](assets/shadow_hand/UPSTREAM.md#stf-inspired-force-model),
-not calibrated hardware readings.
+For tactile sensing, see the separate [Shadow Hand jar](shadow_hand_jar.py)
+example and its [tactile model notes](assets/shadow_hand/UPSTREAM.md#stf-inspired-force-model).
 
 The fixed tendon transmission sums the two angles with equal assumed moment
 arms; it is not an equality constraint between the joint angles. A pull-only
@@ -411,9 +418,9 @@ Add `--ik` for MINK fingertip tracking with draggable targets.
 [Robotis HX5-D20 tactile jar](robotis_hand_jar.py): a separate copy of the jar
 scene using the Robotis hand's 20 actuators and five native 3×3 normal-force
 tactile grids. Run `uv run python examples/robotis_hand_jar.py`; add `--ik` for
-draggable fingertip targets or `--headless` for a smoke check. C/O curl/open,
-Up/Down move the mount, T toggles sensing volumes, and P prints readings. A live
-overlay displays all 45 taxels in newtons. See the [model notes](assets/robotis_hand/UPSTREAM.md)
+draggable fingertip targets or `--headless` for a smoke check. Use the viewer
+actuator sliders to move individual joints. A live overlay displays all 45
+taxels in newtons. See the [model notes](assets/robotis_hand/UPSTREAM.md)
 for controls, sensor interpretation, and provenance. The lid remains passive;
 there is no automatic grasp/turn sequence.
 
@@ -434,9 +441,8 @@ not a fourth invariant. `is_target_knot(points, target="overhand")` therefore
 aliases the trefoil target for closed curves. This does not add general
 open-cable classification. See [MathWorld: Overhand Knot](https://mathworld.wolfram.com/OverhandKnot.html).
 
-Each cable has a scene label and live classification readout. Press **D** to
-disturb all cables, **R** to reset all, and **P** to pause/resume. Older MuJoCo
-versions without text overlays print classification to the terminal. Green
+Each cable has a scene label and live classification readout. The viewer applies
+an initial disturbance to the cables. Green
 markers identify the closures. Zero gravity and weak joint springs make the
 initialized shapes easy to inspect; these are educational articulated cables,
 not calibrated elastic rods. `--segments` controls resolution per cable
@@ -481,7 +487,7 @@ uv run python examples/dlo_tie_overhand.py --headless
 uv run python examples/dlo_tie_overhand.py --preformed  # earlier preformed-loop version
 ```
 
-Press **P** to pause/resume or **R** to reset. After a one-second straight hold,
+After a one-second straight hold,
 loop formation takes 12 simulation seconds. The next two 0.6-second motions
 approach and thread the opening; a 1.5-second pull-through precedes the final
 hold. Compared with the original timing, approach/insertion peak speeds are

@@ -7,7 +7,6 @@ import mujoco as mj
 import numpy as np
 import pytest
 
-
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
@@ -62,19 +61,20 @@ def test_ik_reset_and_invalid_targets():
 def test_tactile_force_sign_shear_frames_and_sample_hold():
     # A slipping fingertip sphere presses on a plane. Markers deliberately lie
     # outside the contact, demonstrating there is no hard site-volume cutoff.
-    sites = "".join(
-        f'<site name="rh_ffdistal_{i}" pos="{(i - 8) * 0.001} 0 .01" '
-        'size=".0025" quat=".70710678 0 0 .70710678"/>'
-        for i in range(17)
-    )
-    model = mj.MjModel.from_xml_string(f"""<mujoco>
-      <option timestep=".001"/>
-      <worldbody>
-        <geom type="plane" size="1 1 .01"/>
-        <body name="rh_ffdistal" pos="0 0 .009">
-          <freejoint/><geom type="sphere" size=".01" mass=".1"/>{sites}
-        </body>
-      </worldbody></mujoco>""")
+    spec = mj.MjSpec()
+    spec.option.timestep = 0.001
+    spec.worldbody.add_geom(type=mj.mjtGeom.mjGEOM_PLANE, size=[1, 1, 0.01])
+    fingertip = spec.worldbody.add_body(name="rh_ffdistal", pos=[0, 0, 0.009])
+    fingertip.add_freejoint()
+    fingertip.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, size=[0.01], mass=0.1)
+    for i in range(17):
+        fingertip.add_site(
+            name=f"rh_ffdistal_{i}",
+            pos=[(i - 8) * 0.001, 0, 0.01],
+            size=[0.0025],
+            quat=[0.70710678, 0, 0, 0.70710678],
+        )
+    model = spec.compile()
     data = mj.MjData(model)
     data.qvel[0] = 0.1
     tactile = load_example("shadow_hand_tactile").FingertipTactile(

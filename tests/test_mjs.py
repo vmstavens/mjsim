@@ -20,7 +20,7 @@ def test_cable_xml_roundtrip():
     if hasattr(spec, "to_xml_string"):
         xml = spec.to_xml_string()
     else:
-        xml = getattr(spec, "_xml_string")
+        xml = spec._xml_string
 
     assert "unit_test_cable" in xml
     assert "<flex" in xml
@@ -128,17 +128,10 @@ def test_apply_wrench_reports_available_body_names():
 
     from mjsim.utils.mj import apply_wrench
 
-    model = mj.MjModel.from_xml_string(
-        """
-        <mujoco>
-          <worldbody>
-            <body name="box_body">
-              <geom type="box" size="0.1 0.1 0.1"/>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-    )
+    spec = mj.MjSpec()
+    body = spec.worldbody.add_body(name="box_body")
+    body.add_geom(type=mj.mjtGeom.mjGEOM_BOX, size=[0.1] * 3)
+    model = spec.compile()
     data = mj.MjData(model)
 
     with pytest.raises(ValueError) as exc_info:

@@ -20,7 +20,11 @@ torque sensor is attached to `ur/actual_frame` on `ur/flange`. This is
 important: MuJoCo force and torque sensors measure the interaction wrench
 between the site body and its parent body. Therefore, contact must occur
 downstream of `ur/load_cell` to be measured. The original wrist collision
-cylinder is disabled so contacts cannot bypass the load cell.
+cylinder is disabled so contacts cannot bypass the load cell. The example copies
+that cylinder's position, orientation, dimensions, and contact parameters onto
+the sensor-mounted flange and displays it as a translucent surface. The UR wrist
+visual mesh remains visible; the collision shape is the cylinder supplied by the
+robot model, not a claim of a calibrated physical force/torque sensor.
 
 `ur/actual_frame` is an off-white spherical site fixed to the flange contact location. It is
 the actual Cartesian frame that the robot is trying to move. `target_frame` is a
@@ -267,28 +271,15 @@ Useful tuning effects:
 - Lower `force_limit` if contact spikes move the target too abruptly.
 - Lower `torque_limit` if contact spikes rotate the target too abruptly.
 
-## Viewer Interpretation
+## Viewer interpretation
 
-Press `Space` to toggle the pusher. Press `F` to print diagnostics.
+Start the browser GUI and enable **Apply contact force**. The mass, damping,
+and stiffness sliders update the translational admittance while it runs. The
+floating response panel plots the signed world-Z sensor force in newtons and
+world-Z target and actual displacement from the starting pose in millimetres.
+The horizontal axes show simulation time in seconds. Other parameters listed
+above are constants in the example and can be changed in the source.
 
-The printout includes:
-
-- `site`: raw local-frame force sensor reading.
-- `F_world`: force transformed into world coordinates.
-- `|F|`: world force magnitude.
-- `T_world`: torque transformed into world coordinates.
-- `|T|`: world torque magnitude.
-- `target_offset`: the admittance displacement `x`.
-- `target_rotvec`: the admittance rotation vector `r`.
-- `tau_cmd`: inverse-dynamics motor torque after clipping.
-- `pusher_z`: current pusher mocap height.
-
-The visual markers are:
-
-- Green site: actual flange/contact frame.
-- Magenta site: admittance target frame.
-
-When the pusher contacts the flange, force should become nonzero and the orange
-target should move away from the home pose. If the contact creates torque, the
-orange target should also rotate. The off-white actual frame should then track
-toward the orange target through clipped motor torques.
+The pale marker shows the actual flange; the orange marker is the compliant
+target. The pusher is an idealized source of contact, and the force is the
+measured sensor reading rather than a calibrated hardware measurement.

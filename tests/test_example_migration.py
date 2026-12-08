@@ -1,4 +1,4 @@
-"""Exercise migrated embedded models and the drape's settling behavior."""
+"""Exercise programmatic scene builders and the drape's settling behavior."""
 
 import importlib.util
 from pathlib import Path
@@ -47,6 +47,12 @@ def test_embedded_elastic_models_compile_and_step(name, scene, tmp_path, monkeyp
     sim = demo.Sim(scene) if scene else demo.Sim()
     model, data = sim.model, sim.data
     assert model.opt.integrator == mj.mjtIntegrator.mjINT_DISCRETE
+    if scene == "bags":
+        assert model.nflex == 1
+        assert model.nflexvert == 1099
+        container = model.body("bag_container").id
+        assert np.count_nonzero(model.flex_vertbodyid == container) == 152
+        assert model.body("humanoid_torso").id > 0
     mj.mj_step(model, data, nstep=20)
     assert data.time == pytest.approx(20 * model.opt.timestep)
     assert not np.any(data.warning.number)
@@ -77,3 +83,16 @@ assert callable(module['Viewer'])
         env={**os.environ, "MJSIM_SKIP_STUBGEN": "1"},
         timeout=30,
     )
+
+
+def test_excavator_hydraulic_linkage_compiles_and_steps(monkeypatch):
+    demo = _example("earth_digger", monkeypatch)
+    sim = demo.Sim()
+    model, data = sim.model, sim.data
+    assert (model.nq, model.nu, model.ngeom) == (4, 4, 25)
+    for name in ("boom_lift", "stick_curl", "bucket_curl"):
+        actuator = model.actuator(name)
+        assert actuator.trntype[0] == mj.mjtTrn.mjTRN_SLIDERCRANK
+    mj.mj_step(model, data, nstep=100)
+    assert np.isfinite(data.qpos).all()
+    assert not np.any(data.warning.number)

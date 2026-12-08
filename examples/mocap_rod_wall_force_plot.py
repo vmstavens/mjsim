@@ -1,3 +1,5 @@
+"""Push a rod against a wall and plot its measured contact wrench."""
+
 from __future__ import annotations
 
 import argparse

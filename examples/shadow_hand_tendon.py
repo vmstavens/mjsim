@@ -3,13 +3,11 @@
 Run: python examples/shadow_hand_tendon.py [--headless]
 Use the flexion_FF/MF/RF/LF sliders for each finger's combined PIP + DIP
 command (radians), and the other sliders for the wrist, thumb, and finger bases.
-The inset shows all five fingertips; H hides or shows it and R resets the scene.
 The ball is fixed in place and can be pressed against.
 The tendon transmission and spring parameters are uncalibrated approximations.
 """
 
 import argparse
-import time
 from pathlib import Path
 
 import mujoco as mj
@@ -143,114 +141,6 @@ def add_environment(spec):
     )
 
 
-def tactile_image(model, data, tactile, finger):
-    """Draw site forces projected into the distal body's x/z plane, in N."""
-    import cv2
-
-    image = np.full((300, 320, 3), (24, 31, 37), dtype=np.uint8)
-    cv2.putText(
-        image,
-        f"{finger.upper()}  |  fingertip forces",
-        (14, 24),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.5,
-        (235, 239, 240),
-        1,
-        cv2.LINE_AA,
-    )
-    cv2.putText(
-        image,
-        "x/z arrows: capped at 2.14 N/axis",
-        (14, 47),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.39,
-        (175, 190, 195),
-        1,
-        cv2.LINE_AA,
-    )
-    cv2.putText(
-        image,
-        "dot: cyan +y, pink -y",
-        (14, 66),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.39,
-        (175, 190, 195),
-        1,
-        cv2.LINE_AA,
-    )
-    # Project the compiled fingertip mesh and taxel centers into distal x/z.
-    # A convex hull shows the silhouette, not individual surface features.
-    center_x, base_y, px_per_m = 160, 257, 4800
-    body_id = model.body(f"rh_{finger}distal").id
-    geom_start = model.body_geomadr[body_id]
-    geom_end = geom_start + model.body_geomnum[body_id]
-    geom_id = next(
-        i
-        for i in range(geom_start, geom_end)
-        if model.geom_type[i] == mj.mjtGeom.mjGEOM_MESH
-    )
-    mesh_id = model.geom_dataid[geom_id]
-    vertex_start = model.mesh_vertadr[mesh_id]
-    vertices = model.mesh_vert[
-        vertex_start : vertex_start + model.mesh_vertnum[mesh_id]
-    ]
-    geom_rotation = np.empty(9)
-    mj.mju_quat2Mat(geom_rotation, model.geom_quat[geom_id])
-    vertices = vertices @ geom_rotation.reshape(3, 3).T + model.geom_pos[geom_id]
-    points = np.column_stack(
-        (center_x + px_per_m * vertices[:, 0], base_y - px_per_m * vertices[:, 2])
-    )
-    hull = cv2.convexHull(np.rint(points).astype(np.int32))
-    cv2.fillConvexPoly(image, hull, (83, 91, 94), lineType=cv2.LINE_AA)
-    cv2.polylines(image, [hull], True, (130, 145, 147), 1, cv2.LINE_AA)
-    ids = tactile.site_ids[finger]
-    rotation = data.body(f"rh_{finger}distal").xmat.reshape(3, 3)
-    for site_id, force_local in zip(ids, tactile.forces[finger]):
-        site_pos = model.site_pos[site_id]
-        site_rot = data.site_xmat[site_id].reshape(3, 3)
-        force = rotation.T @ site_rot @ force_local
-        start = (
-            int(center_x + px_per_m * site_pos[0]),
-            int(base_y - px_per_m * site_pos[2]),
-        )
-        end = (
-            int(start[0] + np.clip(force[0] * 35, -75, 75)),
-            int(start[1] - np.clip(force[2] * 35, -75, 75)),
-        )
-        color = (
-            (80, 220, 235)
-            if force[1] > 0.01
-            else (245, 110, 180)
-            if force[1] < -0.01
-            else (220, 220, 210)
-        )
-        cv2.circle(image, start, 3, color, -1, cv2.LINE_AA)
-        if np.linalg.norm(force[[0, 2]]) > 0.01:
-            cv2.arrowedLine(
-                image, start, end, (255, 123, 80), 1, cv2.LINE_AA, tipLength=0.3
-            )
-    total = sum(np.linalg.norm(force) for force in tactile.forces[finger])
-    cv2.putText(
-        image,
-        f"sum of magnitudes: {total:.2f} N",
-        (14, 285),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.44,
-        (225, 228, 225),
-        1,
-        cv2.LINE_AA,
-    )
-    return image
-
-
-def all_tactile_images(model, data, tactile):
-    """Make one panel with the four fingers and thumb from the same sample."""
-    image = np.full((300, 1600, 3), (24, 31, 37), dtype=np.uint8)
-    for i, finger in enumerate(("ff", "mf", "rf", "lf", "th")):
-        image[:, i * 320 : (i + 1) * 320] = tactile_image(model, data, tactile, finger)
-    return image
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -259,95 +149,16 @@ def main():
     args = parser.parse_args()
     model = build_model()
     data = mj.MjData(model)
-    from shadow_hand_tactile import FingertipTactile
-
-    tactile = FingertipTactile(model, data)
-    tactile.update()
     if args.headless:
-        for _ in range(200):
-            for _ in range(10):
-                mj.mj_step(model, data)
-            tactile.update()
-        print(
-            f"t={data.time:.1f}s, {model.nu} actuators, 85 tactile sites, ball at {data.body('ball').xpos.round(3)}"
-        )
+        mj.mj_step(model, data, nstep=2000)
+        print(f"t={data.time:.1f}s, {model.nu} actuators")
         return
 
-    import glfw
+    # The viewer's built-in Actuation panel exposes every joint and tendon.
     import mujoco.viewer
 
-    pending = []
-    show_inset = True
-    next_image = 0.0
     print(__doc__)
-    with mujoco.viewer.launch_passive(
-        model, data, key_callback=pending.append
-    ) as viewer:
-        viewer.cam.lookat[:] = [0.035, 0, 0.29]
-        viewer.cam.distance = 0.55
-        viewer.cam.azimuth = 125
-        viewer.cam.elevation = -20
-        viewer.opt.sitegroup[3] = 1
-        while viewer.is_running():
-            start = time.monotonic()
-            clear_inset = False
-            with viewer.lock():
-                while pending:
-                    key = pending.pop(0)
-                    if key == glfw.KEY_R:
-                        mj.mj_resetData(model, data)
-                        tactile.reset()
-                        next_image = 0.0
-                    elif key == glfw.KEY_H:
-                        show_inset = not show_inset
-                        if not show_inset:
-                            clear_inset = True
-                        next_image = 0.0
-                for _ in range(10):
-                    mj.mj_step(model, data)
-                tactile.update()
-                if data.time >= next_image:
-                    inset = (
-                        all_tactile_images(model, data, tactile) if show_inset else None
-                    )
-                    next_image = data.time + 0.1
-                else:
-                    inset = None
-            if clear_inset:
-                viewer.clear_images()
-            if inset is not None:
-                import cv2
-
-                viewport = viewer.viewport
-                scale = min(
-                    1.0,
-                    max(1, viewport.width * 0.9 - 24) / 1600,
-                    max(1, viewport.height * 0.4 - 24) / 300,
-                )
-                width, height = max(1, int(1600 * scale)), max(1, int(300 * scale))
-                if (width, height) != (1600, 300):
-                    inset = cv2.resize(inset, (width, height))
-                viewer.set_images(
-                    (
-                        mj.MjrRect(
-                            viewport.left + viewport.width - width - 12,
-                            viewport.bottom + 12,
-                            width,
-                            height,
-                        ),
-                        inset,
-                    )
-                )
-                viewer.set_texts(
-                    (
-                        mj.mjtFontScale.mjFONTSCALE_100,
-                        mj.mjtGridPos.mjGRID_TOPLEFT,
-                        "Manual sliders | H: force panel | R: reset",
-                        "",
-                    )
-                )
-            viewer.sync()
-            time.sleep(max(0, 0.01 - (time.monotonic() - start)))
+    mujoco.viewer.launch(model, data)
 
 
 if __name__ == "__main__":

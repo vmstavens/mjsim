@@ -1,3 +1,5 @@
+"""Build and read reusable force/torque sensors for mocap welds."""
+
 from __future__ import annotations
 
 import argparse

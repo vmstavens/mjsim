@@ -12,17 +12,15 @@ from mjsim.base.robot import Robot
 
 
 def build_robot() -> Robot:
-    model = mj.MjModel.from_xml_string("""
-      <mujoco>
-        <worldbody><body name="arm/tool">
-          <joint name="arm/x" type="slide" axis="1 0 0" range="-1 1"/>
-          <joint name="arm/y" type="slide" axis="0 1 0" range="-1 1"/>
-          <joint name="arm/z" type="slide" axis="0 0 1" range="-1 1"/>
-          <geom type="sphere" size=".02" mass="1"/>
-          <site name="arm/ee"/>
-        </body></worldbody>
-      </mujoco>
-    """)
+    spec = mj.MjSpec()
+    body = spec.worldbody.add_body(name="arm/tool")
+    for name, axis in zip(("x", "y", "z"), np.eye(3)):
+        body.add_joint(
+            name=f"arm/{name}", type=mj.mjtJoint.mjJNT_SLIDE, axis=axis, range=[-1, 1]
+        )
+    body.add_geom(type=mj.mjtGeom.mjGEOM_SPHERE, size=[0.02, 0, 0], mass=1)
+    body.add_site(name="arm/ee")
+    model = spec.compile()
     data = mj.MjData(model)
     mj.mj_forward(model, data)
     return Robot(model, data, "arm/")

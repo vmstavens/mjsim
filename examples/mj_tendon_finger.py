@@ -8,50 +8,51 @@ from pathlib import Path
 import mujoco as mj
 from physics.palette import apply_palette
 
-import mjsim as ms
 
-_XML = """
-<mujoco model="Trilinear">
-  <include file="examples/assets/scene.xml" />
-
-  <compiler meshdir=""/>
-
-  <option solver="CG" tolerance="1e-6" integrator="discrete"/>
-
-  <size memory="10M"/>
-
-  <visual>
-    <map stiffness="100"/>
-  </visual>
-
-  <worldbody>
-    <body>
-      <joint name="press" type="slide" axis="0 0 1" damping="500"/>
-      <geom type="box" size=".02 .2 .2" pos="0 0 .5"/>
-    </body>
-    <flexcomp type="mesh" file="examples/assets/stanford-bunny.obj" pos="0 0 0" dim="2" euler="90 0 0" cellcount="3 3 3"
-              radius=".001" rgba="0 .7 .7 1" mass=".05" name="softbody" dof="trilinear">
-      <elasticity young="1e3" poisson="0.1" damping="0.01" elastic2d="none"/>
-      <contact selfcollide="none"/>
-    </flexcomp>
-  </worldbody>
-
-  <actuator>
-    <position name="press" joint="press" gear="-1 0 0 0 0 0" ctrlrange="-1 1" kp="1000"/>
-  </actuator>
-</mujoco>
-"""
-
-
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(self):
         self._model, self._data = self._init()
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
-        assets = (Path(__file__).resolve().parent / "assets").as_posix()
-        model = mj.MjModel.from_xml_string(
-            _XML.replace("examples/assets/", f"{assets}/")
+        assets = Path(__file__).resolve().parent / "assets"
+        spec = mj.MjSpec.from_file(str(assets / "scene.xml"))
+        spec.modelname = "Trilinear"
+        spec.option.solver = mj.mjtSolver.mjSOL_CG
+        spec.option.tolerance = 1e-6
+        spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+        spec.memory = 10 * 1024 * 1024
+        spec.visual.map.stiffness = 100
+        press = spec.worldbody.add_body()
+        press.add_joint(
+            name="press", type=mj.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1], damping=[500]
         )
+        press.add_geom(
+            type=mj.mjtGeom.mjGEOM_BOX, size=[0.02, 0.2, 0.2], pos=[0, 0, 0.5]
+        )
+        bunny = spec.worldbody.make_flex(
+            name="softbody",
+            type="mesh",
+            file=str(assets / "stanford-bunny.obj"),
+            dim=2,
+            quat=[2**-0.5, 2**-0.5, 0, 0],
+            cellcount=[3, 3, 3],
+            radius=0.001,
+            mass=0.05,
+            dof="trilinear",
+            elastic2d=0,
+        )
+        bunny.rgba[:] = [0, 0.7, 0.7, 1]
+        bunny.young, bunny.poisson, bunny.damping = 1e3, 0.1, 0.01
+        bunny.selfcollide = mj.mjtFlexSelf.mjFLEXSELF_NONE
+        actuator = spec.add_actuator(
+            name="press",
+            target="press",
+            trntype=mj.mjtTrn.mjTRN_JOINT,
+            gear=[-1, 0, 0, 0, 0, 0],
+            ctrlrange=[-1, 1],
+        )
+        actuator.set_to_position(kp=1000)
+        model = spec.compile()
         apply_palette(model, ())
         data = mj.MjData(model)
         return model, data
@@ -64,10 +65,10 @@ class Sim(ms.BaseSim):
     def data(self):
         return self._data
 
-    def keyboard_callback(self, key):
-        pass
-
 
 if __name__ == "__main__":
     print("Elastic bunny press demo: move the 'press' actuator slider in the viewer.")
-    Sim().run()
+    import mujoco.viewer
+
+    sim = Sim()
+    mujoco.viewer.launch(sim.model, sim.data)

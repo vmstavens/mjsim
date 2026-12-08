@@ -233,8 +233,6 @@ def test_base_motion_rotation_and_reset(example):
 
 
 def test_missing_texture_falls_back_to_mtl_color(example, tmp_path):
-    import xml.etree.ElementTree as ET
-
     obj = tmp_path / "airway.obj"
     obj.write_text(
         "mtllib airway.mtl\nusemtl wall\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
@@ -242,8 +240,10 @@ def test_missing_texture_falls_back_to_mtl_color(example, tmp_path):
     (tmp_path / "airway.mtl").write_text(
         "newmtl wall\nKd 0.2 0.3 0.4\nmap_Kd absent.jpeg\n"
     )
-    root = ET.fromstring("<mujoco><asset/><worldbody/></mujoco>")
+    spec = mj.MjSpec()
     with pytest.warns(UserWarning, match="Missing MTL texture"):
-        assets = example.add_airway(root, obj, 0.001)
+        assets = example.add_airway(spec, obj, 0.001)
     assert not assets
-    assert root.find("asset/material").get("rgba") == "0.2 0.3 0.4 1.0"
+    np.testing.assert_allclose(
+        spec.material("airway_material").rgba, [0.2, 0.3, 0.4, 1]
+    )

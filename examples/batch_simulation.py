@@ -14,15 +14,15 @@ from mujoco.batch import Batch
 def run(nsim: int = 32, nstep: int = 200, nthread: int = 4) -> np.ndarray:
     if nsim < 1 or nstep < 1 or nthread < 1:
         raise ValueError("nsim, nstep, and nthread must be positive")
-    model = mj.MjModel.from_xml_string("""
-      <mujoco>
-        <worldbody><body>
-          <joint name="hinge" axis="0 1 0" damping="0.1"/>
-          <geom type="capsule" size="0.02" fromto="0 0 0 0 0 -0.3"/>
-        </body></worldbody>
-        <actuator><motor joint="hinge"/></actuator>
-      </mujoco>
-    """)
+    spec = mj.MjSpec()
+    pendulum = spec.worldbody.add_body()
+    pendulum.add_joint(name="hinge", axis=[0, 1, 0], damping=[0.1])
+    pendulum.add_geom(
+        type=mj.mjtGeom.mjGEOM_CAPSULE, size=[0.02, 0, 0], fromto=[0, 0, 0, 0, 0, -0.3]
+    )
+    actuator = spec.add_actuator(target="hinge", trntype=mj.mjtTrn.mjTRN_JOINT)
+    actuator.set_to_motor()
+    model = spec.compile()
     batch = Batch(model, nsim=nsim, nthread=nthread)
     initial = np.linspace(-0.5, 0.5, nsim)
     controls = np.linspace(-0.02, 0.02, nsim)

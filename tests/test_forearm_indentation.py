@@ -119,11 +119,6 @@ def test_indentation_measures_two_sites_and_recovers(example, tmp_path):
         assert np.std([r[4] for r in rows[-5:]]) < 0.01 * forces[site]
     # The unloaded moving probe must not show a fabricated contact reaction.
     assert all(abs(r[4]) < 0.001 for r in simulation.history if r[1] == -1)
-    figure = example.force_figure(simulation)
-    assert np.all(figure.linepnt[:2] > 0)
-    assert np.max(figure.linedata[0, : 2 * figure.linepnt[0] : 2]) == pytest.approx(
-        1000 * simulation.indentation
-    )
     path = tmp_path / "indentation.csv"
     simulation.write_csv(path)
     with path.open() as source:

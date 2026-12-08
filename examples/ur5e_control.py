@@ -1,9 +1,10 @@
-import argparse
+"""Measure tool force and torque on a UR10e with optional gripper and pusher."""
 
-import glfw
+import argparse
+import time
+
 import mujoco as mj
 import numpy as np
-import spatialmath as sm
 from physics.palette import apply_palette
 from robot_descriptions import robotiq_2f85_mj_description, ur10e_mj_description
 
@@ -40,7 +41,7 @@ class ForceTorqueSensor:
         return np.concatenate([force, torque])
 
 
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(self, with_gripper: bool = True, with_poker: bool = True):
         self.with_gripper = with_gripper
         self.with_poker = with_poker
@@ -67,12 +68,6 @@ class Sim(ms.BaseSim):
         )
         self.poker_joint_id = self.model.joint("poker_slide").id if with_poker else None
         self.step_count = 0
-
-        _ = ms.get_pose(
-            self.model, self.data, self.ur.info.site_names[0], ms.ObjType.SITE
-        )
-
-        # self.ctrl = ms.OpSpace(self.ur, gravity_comp=True)
 
     def _init(
         self,
@@ -129,15 +124,11 @@ class Sim(ms.BaseSim):
 
         scene.attach(ur, "ur/", frame=f_ur)
 
-        b_ball = scene.worldbody.add_body(name="ball", pos=[0, 0, 1])
-        b_ball.add_geom(name="ball", size=[0.01])
-        b_ball.add_freejoint()
-
         if with_poker:
             self._add_poking_finger(scene)
 
         m = scene.compile()
-        apply_palette(m, ("poker", "ball"))
+        apply_palette(m, ("poker",))
         d = mj.MjData(m)
         mj.mj_resetDataKeyframe(m, d, m.keyframe("ur/home").id)
         return m, d
@@ -184,27 +175,6 @@ class Sim(ms.BaseSim):
             * -self.model.opt.gravity[2]
         )
 
-    def poker_target(self) -> float:
-        if not self.with_poker:
-            return 0.0
-
-        if self.data.time < 1.0:
-            return 0.0
-
-        phase = (self.data.time - 1.0) % 4.0
-        if phase < 1.0:
-            return 0.08 * phase
-        if phase < 2.0:
-            return 0.08
-        if phase < 3.0:
-            return 0.08 * (3.0 - phase)
-        return 0.0
-
-    def update_poker_control(self) -> None:
-        if self.poker_actuator_id is None:
-            return
-        self.data.ctrl[self.poker_actuator_id] = self.poker_target()
-
     def poker_position(self) -> float:
         if self.poker_joint_id is None:
             return 0.0
@@ -212,7 +182,6 @@ class Sim(ms.BaseSim):
         return float(self.data.qpos[qpos_adr])
 
     def control_loop(self):
-        self.update_poker_control()
         self.step_count += 1
         if self.step_count % 100 != 0:
             return
@@ -225,31 +194,6 @@ class Sim(ms.BaseSim):
             f"expected Fz from mounted mass ~= {self.expected_sensor_weight:.4f} | "
             f"poker q={self.poker_position(): .4f}"
         )
-
-    def keyboard_callback(self, key):
-        if key is glfw.KEY_SPACE:
-            print("Placing ball at [0, 0, 1]...")
-            ms.set_pose(self.model, self.data, "ball", ms.ObjType.BODY, sm.SE3.Tz(1))
-        if key is glfw.KEY_PERIOD:
-            if self.gripper is None:
-                print("No gripper is attached. Run without --no-gripper to include it.")
-            else:
-                print("Printing gripper information:")
-                print(self.gripper.info)
-        if key is glfw.KEY_F:
-            print("Printing tool force/torque sensor:")
-            print(self.ft.wrench())
-        if key is glfw.KEY_P:
-            print(
-                "Poking finger: "
-                f"q={self.poker_position():.4f}, "
-                f"target={self.poker_target():.4f}"
-            )
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            ss.step()
 
 
 if __name__ == "__main__":
@@ -270,6 +214,16 @@ if __name__ == "__main__":
     mode = "with gripper" if sim.with_gripper else "without gripper"
     print(f"Running UR FT sensor demo {mode}.")
     if sim.with_poker:
-        print("Poking finger enabled. Press P to print slider state.")
+        print("Use the poker_position actuator slider to contact the gripper.")
     print(f"Expected sensor Fz from mounted mass ~= {sim.expected_sensor_weight:.6f} N")
-    sim.run()
+    import mujoco.viewer
+
+    with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
+        while viewer.is_running():
+            start = time.monotonic()
+            with viewer.lock():
+                for _ in range(10):
+                    sim.control_loop()
+                    mj.mj_step(sim.model, sim.data)
+            viewer.sync()
+            time.sleep(max(0, 10 * sim.model.opt.timestep - (time.monotonic() - start)))

@@ -1,3 +1,5 @@
+"""Measure the support wrench on a hanging cable with a mocap load cell."""
+
 import time
 
 import mujoco as mj
@@ -72,7 +74,9 @@ class Sim:
         ``tau_com`` should be near zero. If you move the cable COM sideways from
         the mount, the expected moment magnitude becomes ``|r_perp| * |F|``.
         """
-        scene = empty_scene(memory="100M", integrator="discrete", solver="CG", noslip_iterations=0)
+        scene = empty_scene(
+            memory="100M", integrator="discrete", solver="CG", noslip_iterations=0
+        )
 
         m_body = scene.worldbody.add_body(
             name="mocap", mocap=True, pos=[0, 0, 1.5], euler=[0, np.pi / 2, 0]
@@ -141,13 +145,11 @@ class Sim:
         return [
             i
             for i in range(self.m.nbody)
-            if (name := mj.mj_id2name(self.m, mj.mjtObj.mjOBJ_BODY, i) or "").startswith(prefix)
+            if (
+                name := mj.mj_id2name(self.m, mj.mjtObj.mjOBJ_BODY, i) or ""
+            ).startswith(prefix)
             and name.removeprefix(prefix).isdigit()
         ]
-
-    def cb(self, key: int) -> None:
-        if key in (ord("z"), ord("Z")):
-            self.zero()
 
     def zero(self) -> None:
         """Use the current force/torque readings as the output zero point."""
@@ -252,63 +254,24 @@ class Sim:
         scene.ngeom += 1
 
     def run(self) -> None:
-        print(
-            "expected at rest: "
-            f"compiled cable mass = {self.cable_mass:.4f} kg | "
-            f"cable support force z ~= {self.expected_support_force_z:.4f} N | "
-            "support moment about cable COM ~= "
-            f"{self.expected_support_moment[0]:.4f}, "
-            f"{self.expected_support_moment[1]:.4f}, "
-            f"{self.expected_support_moment[2]:.4f} N*m"
-        )
-        print(
-            "API call: "
-            f'wrench = weld_sensor(sim.m, sim.d, "{TIP_WELD_NAME}", '
-            f'site_name="{MOCAP_WELD_SITE}")'
-        )
-
-        with mujoco.viewer.launch_passive(
-            self.m, self.d, key_callback=self.cb
-        ) as viewer:
+        print(f"Expected cable support force: {self.expected_support_force_z:.3f} N")
+        print("Use zero() in Python to tare the measured wrench.")
+        with mujoco.viewer.launch_passive(self.m, self.d) as viewer:
             while viewer.is_running():
-                step_start = time.time()
-                mj.mj_step(self.m, self.d)
-                self.step_count += 1
-
-                mocap_site_wrench = self.mocap_site_wrench_world()
-                sensor_force_world = mocap_site_wrench[:3]
-                self.draw_sensor_force_arrow(viewer.user_scn, sensor_force_world)
-
-                if self.step_count % 50 == 0:
-                    sensor_torque_world = mocap_site_wrench[3:]
-                    weld_force_world = self.weld_constraint_force_world()
-                    _support_moment = self.support_moment_about_cable_com(
-                        weld_force_world
-                    )
-
-                    print(
-                        # "weld constraint force world: "
-                        # f"{weld_force_world[0]:.4f}, "
-                        # f"{weld_force_world[1]:.4f}, "
-                        # f"{weld_force_world[2]:.4f} | "
-                        "mocap-site sensor force world: "
-                        f"{sensor_force_world[0]:.4f}, "
-                        f"{sensor_force_world[1]:.4f}, "
-                        f"{sensor_force_world[2]:.4f} | "
-                        "mocap-site sensor torque world: "
-                        f"{sensor_torque_world[0]:.4f}, "
-                        f"{sensor_torque_world[1]:.4f}, "
-                        f"{sensor_torque_world[2]:.4f} | "
-                        # "support moment about cable COM: "
-                        # f"{support_moment[0]:.4f}, "
-                        # f"{support_moment[1]:.4f}, "
-                        # f"{support_moment[2]:.4f}"
-                    )
-
+                start = time.monotonic()
+                with viewer.lock():
+                    mj.mj_step(self.m, self.d, nstep=10)
+                    self.step_count += 10
+                    wrench = self.mocap_site_wrench_world()
+                    self.draw_sensor_force_arrow(viewer.user_scn, wrench[:3])
+                    if self.step_count % 100 == 0:
+                        print(
+                            f"Force {wrench[:3].round(3)} N | torque {wrench[3:].round(3)} N m"
+                        )
                 viewer.sync()
-                time_until_next_step = self.m.opt.timestep - (time.time() - step_start)
-                if time_until_next_step > 0:
-                    time.sleep(time_until_next_step)
+                time.sleep(
+                    max(0, 10 * self.m.opt.timestep - (time.monotonic() - start))
+                )
 
 
 if __name__ == "__main__":

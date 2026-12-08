@@ -1,24 +1,18 @@
-import glfw
+"""Build a UR10e and gripper scene and inspect their Robot wrappers."""
+
 import mujoco as mj
-import spatialmath as sm
 from physics.palette import apply_palette
 from robot_descriptions import robotiq_2f85_mj_description, ur10e_mj_description
 
 import mjsim as ms
 
 
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(self):
         self._model, self._data = self._init()
 
         self.ur = ms.Robot(self.model, self.data, "ur/")
         self.gripper = ms.Robot(self.model, self.data, "ur/gripper/")
-
-        _ = ms.get_pose(
-            self.model, self.data, self.ur.info.site_names[0], ms.ObjType.SITE
-        )
-
-        self.ctrl = ms.OpSpace(self.ur, gravity_comp=True)
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
 
@@ -52,21 +46,10 @@ class Sim(ms.BaseSim):
     def data(self):
         return self._data
 
-    def keyboard_callback(self, key):
-        if key is glfw.KEY_SPACE:
-            print("Placing ball at [0, 0, 1]...")
-            ms.set_pose(self.model, self.data, "ball", ms.ObjType.BODY, sm.SE3.Tz(1))
-        if key is glfw.KEY_PERIOD:
-            print("Printing gripper information:")
-            print(self.gripper.info)
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            ss.step()
-
 
 if __name__ == "__main__":
-    sim = Sim()
+    import mujoco.viewer
 
-    sim.run()
+    sim = Sim()
+    print(sim.ur.info)
+    mujoco.viewer.launch(sim.model, sim.data)

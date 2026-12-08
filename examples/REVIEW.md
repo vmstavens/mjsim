@@ -6,7 +6,7 @@ review; the historical filename comparisons remain useful when choosing examples
 
 ## MuJoCo 4 migration audit
 
-The audit checks every source module import, complete embedded XML models, and
+The audit checks every source module import, scene builders, and
 scene construction across robotics, control, camera, tactile, and deformable
 examples. Cached robot descriptions support the robot scene checks. Model
 construction and short rollouts do not certify every interactive control flow.
@@ -37,14 +37,12 @@ construction and short rollouts do not certify every interactive control flow.
 
 | Examples | Finding | Recommended cleanup |
 | --- | --- | --- |
-| [`robot.py`](robot.py), [`test.py`](test.py) | Both construct a UR10e, Robotiq gripper, and falling ball; instantiate the same robot wrappers and operational-space controller; and expose the same keyboard actions. The scratch script adds optional Harting mesh loading from machine-specific paths. | Keep `robot.py` as the canonical wrapper demo. Move the optional mesh experiment into a clearly named mesh example or archive the scratch script. |
-| [`admittance_controller.py`](admittance_controller.py), [`admittance_controller_gui.py`](admittance_controller_gui.py) | The first imports `Sim` and `use_motor_actuators` from the second. It contains no independent controller implementation, but launches the native viewer instead of the browser GUI entry point. | Keep one implementation and document the two front ends. A wrapper is useful for compatibility; it should not be counted as a separate physical system. |
 | [`sim.py`](sim.py), [`robot.py`](robot.py), [`mocap_gripper_control.py`](mocap_gripper_control.py) | All feature a UR/Robotiq or Robotiq scene. `sim.py` shows manual model composition and stepping with a UR5e; `robot.py` uses `BaseSim` with a UR10e; the mocap-named gripper demo uses an actuated base and demonstrates contact grasping. | Keep the differing APIs and grasp task, but identify `robot.py` as the main starting point and `sim.py` as low-level composition. |
 | [`mocap_sensor.py`](mocap_sensor.py), [`mocap_sensor_api.py`](mocap_sensor_api.py), [`mocap_rod_wall_force_plot.py`](mocap_rod_wall_force_plot.py), [`mocap_sensor_dlo.py`](mocap_sensor_dlo.py) | Shared weld/load-cell construction and wrench transforms. The cases differ: a free-body site sensor versus equality loads; an instrumented load-cell API; rod/wall contact with live plotting; and a deformable cable with tare and wrench comparison. The DLO script imports `weld_sensor` from the rod example. | Keep the four teaching cases. Extract shared sensor construction and frame transforms into a helper module so examples do not import another runnable demo. `MocapWeldSensors` is the most general reader, while the rod helper also constructs the load cell. |
 | [`ur5e_control.py`](ur5e_control.py), [`admittance_controller_gui.py`](admittance_controller_gui.py) | Both instrument a UR wrist/tool and use a contact pusher. The first reads loads with optional gripper/poker; the second closes an admittance-control loop with inverse-dynamics torques. | Keep measurement and closed-loop control as separate examples; share load-cell construction where practical. |
 | [`mk_flex.py`](mk_flex.py), [`modelling.py`](modelling.py), [`deformable_assets.py`](deformable_assets.py), gallery `jelly` | Both catalogues include cables, cloth, and soft blocks. `mk_flex.py` compares flex dimensions and a composite cable; `modelling.py` mixes robot and mesh attachment with deformables; `deformable_assets.py` exports XML; `jelly` isolates volumetric elasticity. | Prefer `mk_flex.py` for the visual catalogue and `jelly` for a focused physics demo. Retain XML export as a utility. Narrow `modelling.py` to scene/mesh attachment so it adds a clear lesson. |
-| [`mj_xml.py`](mj_xml.py), gallery `hammock` | Both include cloth-like structures and a humanoid. The inline XML also has a bag catching a humanoid and three free cloths draping over a sphere; the hammock pins four corners. These have distinct contact and boundary conditions. | Kept as distinct systems; the launcher now accepts `bags` / `drape` arguments. |
-| [`mj_tendon_finger.py`](mj_tendon_finger.py), gallery `muscle_arm` | The filename and startup message promise a tendon finger, but the actual XML contains a trilinear bunny flex and a sliding press. There is no `finger_curl` tendon; Space also refers to an uninitialized `self.animate`. | The startup message and controls now describe the bunny press; the historical filename remains. It is not a duplicate of the tendon/muscle arm. |
+| [`mj_xml.py`](mj_xml.py), gallery `hammock` | Both include cloth-like structures and a humanoid. The MjSpec scene also has a bag catching a humanoid and three free cloths draping over a sphere; the hammock pins four corners. These have distinct contact and boundary conditions. | Kept as distinct systems; the launcher now accepts `bags` / `drape` arguments. |
+| [`mj_tendon_finger.py`](mj_tendon_finger.py), gallery `muscle_arm` | The filename and startup message promise a tendon finger, but the scene contains a trilinear bunny flex and a sliding press. There is no `finger_curl` tendon; Space also refers to an uninitialized `self.animate`. | The startup message and controls now describe the bunny press; the historical filename remains. It is not a duplicate of the tendon/muscle arm. |
 | [`controller_dmp.py`](controller_dmp.py), [`ur10e_dmp_cartesian.py`](ur10e_dmp_cartesian.py) | The small example fits/samples a Cartesian DMP numerically; the full one loads CSV, solves robot IK, visualizes the path, and records tracking. | Keep both as basic API and integrated robot examples. Shared concept, different learning scope. |
 | [`planner_rrt.py`](planner_rrt.py), [`cartesian_planning.py`](cartesian_planning.py) | The former exercises joint/task planners with a mock robot; the latter solves and replays a UR10e path around an obstacle. | Keep both as planner API and integrated scene examples. |
 | [`earth_digger.py`](earth_digger.py), gallery `slider_crank` | Both use slider-crank transmissions. The gallery isolates forward/reverse/broken geometry; the excavator applies transmissions to an articulated machine. | Keep both as mechanism and application. |
@@ -69,7 +67,6 @@ scene. There are no remaining unthemed displayed scenes.
 | `conveyor_belt.py` | Shared | Three dark feeder belts and carousel, neutral rails, orange/off-white luggage; native contact transport. |
 | `mk_flex.py` | Shared | Orange deformables and pusher; neutral surroundings. A preview rollout on 3.11.0 reported QACC instability, so this scene is omitted from the GIF selection. |
 | `particle_container.py` | Shared | Neutral particles, orange paddle, retained wall transparency. |
-| `admittance_controller.py` | Shared | Inherits the themed controller scene; console description matches marker roles. |
 | `admittance_controller_gui.py` | Shared | Off-white actual sphere, orange target box and pusher; dark/orange browser controls and updated report. |
 | `camera_capture.py` | Shared | Orange target, neutral background; palette applied before creating the camera renderer. |
 | `cartesian_planning.py` | Shared | Off-white start, orange goal/path/obstacle; both initial and rebuilt scenes are themed. |
@@ -91,8 +88,7 @@ scene. There are no remaining unthemed displayed scenes.
 | `planner_rrt.py` | N/A | Numerical planner calls with a mock robot. |
 | `robot.py` | Shared | Neutral robot/gripper, orange ball, charcoal floor. |
 | `sim.py` | Shared | Neutral robot/gripper and charcoal floor. |
-| `test.py` | Shared | Same robot palette; optional connector and ball are accented. |
-| `ur10e_dmp_cartesian.py` | Shared | Orange DMP path/goal, off-white start; tracking plots use palette colors with dashed target and solid actual traces. |
+| `ur10e_dmp_cartesian.py` | Shared | Orange DMP path/goal and off-white start; the viewer plays the fitted path. |
 | `ur5e_control.py` | Shared | Neutral robot/load cell, orange poker/ball, off-white sensor site. The robot is still a UR10e. |
 | `velux_sealing.py` | Shared | Neutral articulated strip, light-orange tip marker, charcoal floor. |
 | `viser.py` | Shared | Neutral G1 scene and dark/orange browser controls. |

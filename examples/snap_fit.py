@@ -1,24 +1,17 @@
 """Friction-held V-clip and a lid hinged on the left; built entirely with MjSpec.
 
 Double-click the orange mocap handle, then Ctrl + right-drag to move the finger.
-A/D: left/right; W/S: up/down; Q/E: depth (0.5 mm steps). R clears force history.
-P plays/replays the opening plan; X stops it. Manual nudges also stop the plan.
 """
 
-import time
-from collections import deque
 from itertools import pairwise
-from queue import SimpleQueue
 
 import mujoco as mj
 import mujoco.viewer
 import numpy as np
 from physics.palette import (
-    CARBON,
     CHARCOAL,
     COOL_GRAY,
     FLAME,
-    GRAPHITE,
     LIGHT_ORANGE,
     OFF_WHITE,
     RAISED,
@@ -239,183 +232,13 @@ def finger_force(model, data):
     return rotation @ data.sensordata[adr : adr + 3] + weight
 
 
-class OpeningPlan:
-    """Press using the measured finger, then assist lifting with a bounded torque."""
-
-    def __init__(self, model):
-        self.model = model
-        self.mocap = model.body("finger_mocap").mocapid[0]
-        hinge = model.joint("lid_hinge")
-        self.qpos = hinge.qposadr[0]
-        self.dof = hinge.dofadr[0]
-        self.pivot = model.body("lid").pos.copy()
-        self.press_position = np.array([0.128, 0, 0.156])
-        self.torque_limit = 0.045  # N m; separate from the plotted finger force.
-        self.running = False
-        self.phase = "Ready"
-
-    def start(self, data):
-        # Replay always starts from the same closed, unperturbed model.
-        mj.mj_resetData(self.model, data)
-        mj.mj_forward(self.model, data)
-        self.start_position = data.mocap_pos[self.mocap].copy()
-        self.running = True
-        self.phase = "Settling"
-
-    def stop(self, data):
-        self.running = False
-        self.phase = "Manual"
-        data.qfrc_applied[self.dof] = 0
-
-    @staticmethod
-    def smooth(value):
-        value = np.clip(value, 0, 1)
-        return value * value * (3 - 2 * value)
-
-    def update(self, data):
-        if not self.running:
-            return
-        t = data.time
-        angle = 0.0
-        data.qfrc_applied[self.dof] = 0
-        if t < 1:
-            self.phase = "Settling"
-            position = self.start_position
-        elif t < 4:
-            self.phase = "Pressing" if t < 3 else "Holding press"
-            blend = self.smooth((t - 1) / 2)
-            position = self.start_position + blend * (
-                self.press_position - self.start_position
-            )
-        else:
-            self.phase = "Opening" if t < 9 else "Open"
-            target = 1.05 * self.smooth((t - 4) / 5)
-            angle = float(data.qpos[self.qpos])
-            torque = 0.4 * (target - angle) - 0.02 * data.qvel[self.dof]
-            data.qfrc_applied[self.dof] = np.clip(torque, 0, self.torque_limit)
-            # Follow the actual lid angle while retaining the inward squeeze.
-            dx, dy, dz = self.press_position - self.pivot
-            c, s = np.cos(angle), np.sin(angle)
-            position = self.pivot + [c * dx - s * dz, dy, s * dx + c * dz]
-        data.mocap_pos[self.mocap] = position
-        data.mocap_quat[self.mocap] = [np.cos(angle / 2), 0, -np.sin(angle / 2), 0]
-
-
-class ForcePlot:
-    """Recent load-cell force; peak includes every physics step."""
-
-    def __init__(self, window=5):
-        self.window = window
-        self.figure = mj.MjvFigure()
-        mj.mjv_defaultFigure(self.figure)
-        self.figure.xlabel = "Time (s)"
-        self.figure.flg_legend = True
-        self.figure.flg_extend = False
-        self.figure.linewidth = 3
-        self.figure.yformat = "%.2f"
-        self.figure.linename[0] = "|F| (N)"
-        self.figure.linename[1] = "Left press (N)"
-        self.figure.linergb[0] = FLAME[:3]
-        self.figure.linergb[1] = OFF_WHITE[:3]
-        self.figure.figurergba = CARBON
-        self.figure.panergba = CHARCOAL
-        self.figure.legendrgba = RAISED
-        self.figure.textrgb = OFF_WHITE[:3]
-        self.figure.gridrgb = GRAPHITE[:3]
-        self.history = deque(maxlen=1000)
-        self.clear()
-
-    def clear(self):
-        self.history.clear()
-        self.force = np.zeros(3)
-        self.peak = 0.0
-        self.figure.linepnt[:] = 0
-
-    def observe(self, force):
-        self.force = force
-        self.peak = max(self.peak, float(np.linalg.norm(force)))
-
-    def update(self, now, phase="Finger"):
-        magnitude = float(np.linalg.norm(self.force))
-        self.history.append((now, magnitude, max(0.0, -self.force[0])))
-        while self.history and self.history[0][0] < now - self.window:
-            self.history.popleft()
-        rows = np.asarray(self.history)
-        for line in range(2):
-            self.figure.linepnt[line] = len(rows)
-            self.figure.linedata[line, : 2 * len(rows)] = np.column_stack(
-                [rows[:, 0] - now, rows[:, line + 1]]
-            ).ravel()
-        self.figure.range[0] = [-self.window, 0]
-        self.figure.range[1] = [0, max(0.1, float(rows[:, 1:].max()) * 1.15)]
-        self.figure.title = f"{phase}: {magnitude:.3f} N | peak {self.peak:.3f} N"
-
-
 def main():
     model = build_spec().compile()
     apply_theme(model)
     data = mj.MjData(model)
-    mj.mj_forward(model, data)
-    mocap = model.body("finger_mocap").mocapid[0]
-    plot = ForcePlot()
-    plan = OpeningPlan(model)
-    keys = SimpleQueue()
-    moves = {
-        ord("A"): [-1, 0, 0],
-        ord("D"): [1, 0, 0],
-        ord("W"): [0, 0, 1],
-        ord("S"): [0, 0, -1],
-        ord("Q"): [0, -1, 0],
-        ord("E"): [0, 1, 0],
-    }
-    print("P: play/replay opening plan | X: stop | R: clear force peak.")
-    print("Move orange finger: A/D left/right, W/S up/down, Q/E depth (0.5 mm).")
-    print("Or double-click orange handle, then Ctrl + right-drag. R clears force peak.")
-    with mujoco.viewer.launch_passive(model, data, key_callback=keys.put) as viewer:
-        viewer.cam.lookat[:] = [0.015, 0, 0.1]
-        viewer.cam.distance = 0.50
-        viewer.cam.azimuth = 90
-        viewer.cam.elevation = -12
-        while viewer.is_running():
-            start = time.monotonic()
-            with viewer.lock():
-                while not keys.empty():
-                    key = keys.get()
-                    if key == ord("P"):
-                        plan.start(data)
-                        plot.clear()
-                    elif key == ord("X"):
-                        plan.stop(data)
-                    elif key in moves:
-                        plan.stop(data)
-                        data.mocap_pos[mocap] += 0.0005 * np.asarray(moves[key])
-                    elif key == ord("R"):
-                        plot.clear()
-                for _ in range(32):
-                    plan.update(data)
-                    mj.mj_step(model, data)
-                    plot.observe(finger_force(model, data))
-            plot.update(data.time, plan.phase)
-            viewport = viewer.viewport
-            width, height = (
-                min(650, viewport.width * 3 // 5),
-                min(400, viewport.height // 2),
-            )
-            # Overlay methods and sync take their own locks: keep them outside
-            # viewer.lock() so the first frame cannot deadlock.
-            viewer.set_figures(
-                (
-                    mj.MjrRect(
-                        viewport.left + viewport.width - width - 10,
-                        viewport.bottom + 10,
-                        width,
-                        height,
-                    ),
-                    plot.figure,
-                )
-            )
-            viewer.sync()
-            time.sleep(max(0, 0.016 - (time.monotonic() - start)))
+    print("Select the orange handle, then Ctrl + right-drag to press the clip.")
+    print("The finger_force sensor reports the load at the fingertip.")
+    mujoco.viewer.launch(model, data)
 
 
 if __name__ == "__main__":

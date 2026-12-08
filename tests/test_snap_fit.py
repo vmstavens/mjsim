@@ -117,7 +117,9 @@ def test_opening_plan_releases_clip_and_opens_without_instability():
     module_spec.loader.exec_module(module)
     model = module.build_spec().compile()
     data = mj.MjData(model)
-    plan = module.OpeningPlan(model)
+    from render_snap_fit import OpeningPlan
+
+    plan = OpeningPlan(model)
     plan.start(data)
     peak = 0.0
     max_weld_gap = 0.0

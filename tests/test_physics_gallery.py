@@ -18,8 +18,8 @@ package = importlib.util.module_from_spec(spec)
 sys.modules["physics"] = package
 spec.loader.exec_module(package)
 
-from physics.catalog import EXAMPLES, drive, load_example  # noqa: E402
-from physics.palette import FLAME, OFF_WHITE, apply_palette  # noqa: E402
+from physics.catalog import EXAMPLES, drive, load_example
+from physics.palette import FLAME, OFF_WHITE, apply_palette
 
 
 @pytest.mark.parametrize("name", EXAMPLES)
@@ -58,17 +58,15 @@ def test_gallery_dynamics_and_palette(name, tmp_path, monkeypatch):
 
 
 def test_marker_roles_and_material_transparency():
-    model = mj.MjModel.from_xml_string("""
-      <mujoco>
-        <asset><material name="glass" rgba="0 0 1 .35"/></asset>
-        <worldbody>
-          <geom name="payload" size=".1" material="glass"/>
-          <site name="actual_frame" size=".01"/>
-          <site name="target_frame" type="box" size=".02 .02 .02"/>
-          <site name="hidden_sensor" size=".01" rgba="1 0 0 0"/>
-        </worldbody>
-      </mujoco>
-    """)
+    spec = mj.MjSpec()
+    spec.add_material(name="glass", rgba=[0, 0, 1, 0.35])
+    spec.worldbody.add_geom(name="payload", size=[0.1], material="glass")
+    spec.worldbody.add_site(name="actual_frame", size=[0.01])
+    spec.worldbody.add_site(
+        name="target_frame", type=mj.mjtGeom.mjGEOM_BOX, size=[0.02] * 3
+    )
+    spec.worldbody.add_site(name="hidden_sensor", size=[0.01], rgba=[1, 0, 0, 0])
+    model = spec.compile()
     apply_palette(model, ("payload",))
     np.testing.assert_allclose(model.geom("payload").rgba, [*FLAME[:3], 0.35])
     np.testing.assert_allclose(model.site("actual_frame").rgba[:3], OFF_WHITE[:3])
@@ -104,10 +102,6 @@ def test_carousel_contact_transport_and_controls():
     initial_positions = sim.d.xpos[sim.bag_ids].copy()
     original_surfaces = sim.m.geom_surfacevel.copy()
     sim.reverse()
-    np.testing.assert_array_equal(sim.m.geom_surfacevel, -original_surfaces)
-    sim.key_callback(80)  # P stops the surfaces.
-    assert not np.any(sim.m.geom_surfacevel)
-    sim.key_callback(80)
     np.testing.assert_array_equal(sim.m.geom_surfacevel, -original_surfaces)
     sim.reset()
     np.testing.assert_array_equal(sim.m.geom_surfacevel, original_surfaces)

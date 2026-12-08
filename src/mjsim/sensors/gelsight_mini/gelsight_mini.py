@@ -312,9 +312,7 @@ class GelSightMini(Camera):
         textured_elastomer_depth = self._gauss_noise(
             elastomer_depth, self._texture_sigma
         )
-
         out = self._Ka * self._background_img
-
         out = self._add_overlay(
             out, self._internal_shadow(protrusion_depth), (0.0, 0.0, 0.0)
         )
@@ -333,7 +331,6 @@ class GelSightMini(Camera):
 
         kernel = self._gkern2D(3, 1)
         out = cv2.filter2D(out, -1, kernel)
-
         if return_depth:
             return out, elastomer_depth
         return out
@@ -458,7 +455,9 @@ class GelSightMini(Camera):
 
         deformation_x = 2 * deformation - deformation2
 
-        return self._max_depth - deformation_x
+        # Keep the undeformed surface as the upper bound. Do not truncate deep
+        # contact: doing so flattens the shape seen in the tactile image.
+        return np.minimum(self._max_depth - deformation_x, self._max_depth)
 
     def _protrusion_map(
         self, original: np.ndarray, not_in_touch: np.ndarray
@@ -475,10 +474,9 @@ class GelSightMini(Camera):
         ------------
         - numpy.ndarray: Protrusion map where values exceeding `max_depth` are clamped to `max_depth`.
         """
-        protrusion_map = np.copy(original)
-        # OBS! This line caused the non-register issue
-        # protrusion_map[not_in_touch >= self._max_depth] = self._max_depth
-        return protrusion_map
+        # Pixels without a nearby object represent the undeformed gel surface;
+        # contact pixels retain the camera's full measured depth.
+        return np.where(not_in_touch.astype(bool), self._max_depth, original)
 
     def _segments(self, depth_map: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
@@ -513,11 +511,9 @@ class GelSightMini(Camera):
         ------------
         - numpy.ndarray: Internal shadow map indicating regions of the elastomer that are shadowed.
         """
-        elastomer_depth_inv = self._max_depth - elastomer_depth
-        elastomer_depth_inv = np.interp(
-            elastomer_depth_inv, (0, self._ELASTOMER_THICKNESS), (0.0, 1.0)
-        )
-        return elastomer_depth_inv
+        indentation = np.maximum(self._max_depth - elastomer_depth, 0.0)
+        # A smooth falloff avoids making deep contacts uniformly black.
+        return indentation / (indentation + self._ELASTOMER_THICKNESS)
 
     def capture(
         self,

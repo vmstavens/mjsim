@@ -32,13 +32,10 @@ the latter include constraint and inertial effects, not just hand contact.
 
 Run `python examples/shadow_hand_jar.py` from the repository root. The hand
 starts open with the lid centered beneath the palm and clearance for the fingers
-to curl down around its sides. Use Up/Down to move the fixed mount by 2 mm,
-C/O to curl/open the four fingers, and the viewer actuator sliders for individual
-joints including the thumb. T toggles sensing sites; green indicates contact.
-P prints all 85 local xyz force vectors in newtons and the lid angle/velocity in radians
-and radians/second. R resets the pose and controls. Ctrl + right-drag perturbs
-the lid. Moving the fixed mount is an inspection aid and can impose large forces
-if moved deeply into the jar. No grasp or lid-turning controller is included.
+to curl down around its sides. Use the viewer actuator sliders for individual
+joints, including the thumb. Tactile sites change color with contact; their
+forces and the lid measurements are available from the `readings()` function.
+Ctrl + right-drag perturbs the lid. No grasp or lid-turning controller is included.
 
 The Python `readings(model, data, tactile)` function combines native sensors and
 the latest tactile sample. The custom taxels are not stored in `data.sensordata`.
@@ -90,9 +87,8 @@ Run `python examples/shadow_hand_jar.py --ik`. This uses the five position-only
 FrameTasks plus a posture task approach from `~/git/mink/examples/hand_shadow.py`.
 The five colored mocap spheres are targets for thumb, first (index), middle,
 ring, and little fingers. Double-click a sphere and Ctrl + right-drag to move it;
-Shift changes the translation plane. Press I to toggle IK. Enabling IK, resetting,
-or changing mount height rebases targets to the current fingertips. Manual curl
-keys are disabled during IK, and IK overwrites the hand actuator sliders.
+Shift changes the translation plane. IK initializes its targets at the current
+fingertips and overwrites the hand actuator sliders.
 
 `shadow_hand_ik.HandIK` exposes `set_target(finger, xyz)` for a future input
 signal, in world coordinates and metres. Call it on the simulation thread, then

@@ -10,14 +10,12 @@ from __future__ import annotations
 import argparse
 import csv
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from queue import SimpleQueue
 
 import mujoco as mj
 import numpy as np
-from heterogeneous_cube import HeterogeneousCubeSim, vector
+from heterogeneous_cube import HeterogeneousCubeSim
 from scipy.spatial import Delaunay
 
 
@@ -116,7 +114,7 @@ class ForearmSim:
             self.tetrahedra.ravel(),
             np.repeat(self.rest_volumes * densities / 4, 4),
         )
-        self.model = mj.MjModel.from_xml_string(self._xml())
+        self.model = self._build_spec().compile()
         self.data = mj.MjData(self.model)
         self.body_ids = np.array(
             [self.model.body(f"node_{i}").id for i in range(len(self.points))]
@@ -203,49 +201,38 @@ class ForearmSim:
         p = points[self.tetrahedra]
         return np.linalg.det(p[:, 1:] - p[:, :1]) / 6
 
-    def _xml(self):
-        root = ET.Element("mujoco", model="Illustrative forearm indentation")
-        ET.SubElement(
-            root,
-            "option",
-            timestep=str(self.timestep),
-            gravity="0 0 0",
-            integrator="discrete",
-            solver="CG",
-            iterations="80",
-            tolerance="1e-8",
+    def _build_spec(self):
+        """Build bones, shared tissue vertices, and the indentation probe."""
+        spec = mj.MjSpec()
+        spec.modelname = "Illustrative forearm indentation"
+        spec.option.timestep = self.timestep
+        spec.option.gravity[:] = 0
+        spec.option.integrator = mj.mjtIntegrator.mjINT_DISCRETE
+        spec.option.solver = mj.mjtSolver.mjSOL_CG
+        spec.option.iterations = 80
+        spec.option.tolerance = 1e-8
+        spec.memory = 128 * 1024 * 1024
+        spec.stat.center[:] = [0, 0, 0.08]
+        spec.stat.extent = 0.4
+        world = spec.worldbody
+        world.add_light(
+            pos=[-0.3, -0.3, 0.5], dir=[0.3, 0.3, -0.4], ambient=[0.3] * 3, castshadow=0
         )
-        ET.SubElement(root, "size", memory="128M")
-        ET.SubElement(root, "statistic", center="0 0 .08", extent=".4")
-        asset = ET.SubElement(root, "asset")
-        world = ET.SubElement(root, "worldbody")
-        ET.SubElement(
-            world,
-            "light",
-            pos="-.3 -.3 .5",
-            dir=".3 .3 -.4",
-            ambient=".3 .3 .3",
-            castshadow="false",
-        )
-        ET.SubElement(world, "light", pos=".3 .3 .5", dir="-.3 -.3 -.4")
-        ET.SubElement(
-            world,
-            "geom",
-            type="plane",
-            size=".5 .5 .01",
-            rgba=".14 .16 .19 1",
-            contype="0",
-            conaffinity="0",
+        world.add_light(pos=[0.3, 0.3, 0.5], dir=[-0.3, -0.3, -0.4])
+        world.add_geom(
+            type=mj.mjtGeom.mjGEOM_PLANE,
+            size=[0.5, 0.5, 0.01],
+            rgba=[0.14, 0.16, 0.19, 1],
+            contype=0,
+            conaffinity=0,
         )
         bone_bodies = []
         self.bone_volumes = []
         for owner, name in enumerate(BONES):
-            indices = np.flatnonzero(self.owners == owner)
-            vertices = self.points[indices]
-            # Convex tapered polygonal prism: exact match to the tissue hole.
-            # MuJoCo supplies the convex hull faces for the visual bone geom.
-            ET.SubElement(asset, "mesh", name=name, vertex=vector(vertices))
-            body = ET.SubElement(world, "body", name=name)
+            vertices = self.points[self.owners == owner]
+            # The tapered convex hull matches the corresponding tissue hole.
+            spec.add_mesh(name=name, uservert=vertices.ravel())
+            body = world.add_body(name=name)
             polygon = self.section[self.section_owners == owner]
             area = (
                 abs(
@@ -256,106 +243,84 @@ class ForearmSim:
                 )
                 / 2
             )
-            volume = area * 0.20 * (1 + 0.85 + 0.85**2) / 3
-            self.bone_volumes.append(volume)
-            ET.SubElement(
-                body,
-                "geom",
-                type="mesh",
-                mesh=name,
-                density=str(BONE_DENSITY),
-                rgba=".94 .92 .80 1",
-                contype="0",
-                conaffinity="0",
-                group="3",
+            self.bone_volumes.append(area * 0.20 * (1 + 0.85 + 0.85**2) / 3)
+            body.add_geom(
+                type=mj.mjtGeom.mjGEOM_MESH,
+                meshname=name,
+                density=BONE_DENSITY,
+                rgba=[0.94, 0.92, 0.80, 1],
+                contype=0,
+                conaffinity=0,
+                group=3,
             )
             bone_bodies.append(body)
         for i, (point, mass, owner) in enumerate(
             zip(self.points, self.vertex_masses, self.owners)
         ):
             parent = bone_bodies[owner] if owner >= 0 else world
-            body = ET.SubElement(parent, "body", name=f"node_{i}", pos=vector(point))
-            ET.SubElement(
-                body,
-                "inertial",
-                pos="0 0 0",
-                mass=str(mass),
-                diaginertia=vector(np.full(3, mass * 1e-5)),
+            body = parent.add_body(
+                name=f"node_{i}",
+                pos=point,
+                mass=mass,
+                inertia=np.full(3, mass * 1e-5),
+                explicitinertial=1,
+                ipos=[0, 0, 0],
             )
             if owner < 0 and not np.isclose(abs(point[1]), 0.10):
                 for axis in np.eye(3):
-                    ET.SubElement(body, "joint", type="slide", axis=vector(axis))
+                    body.add_joint(type=mj.mjtJoint.mjJNT_SLIDE, axis=axis)
         for y in (-0.106, 0.106):
-            ET.SubElement(
-                world,
-                "geom",
-                type="box",
-                pos=vector([0, y, self.center_z]),
-                size=".039 .006 .030",
-                rgba=".28 .31 .35 1",
-                contype="0",
-                conaffinity="0",
+            world.add_geom(
+                type=mj.mjtGeom.mjGEOM_BOX,
+                pos=[0, y, self.center_z],
+                size=[0.039, 0.006, 0.030],
+                rgba=[0.28, 0.31, 0.35, 1],
+                contype=0,
+                conaffinity=0,
             )
-        probe = ET.SubElement(
-            world, "body", name="probe_body", mocap="true", pos="0 0 .14"
-        )
-        ET.SubElement(
-            probe,
-            "geom",
+        probe = world.add_body(name="probe_body", mocap=1, pos=[0, 0, 0.14])
+        probe.add_geom(
             name="probe",
-            type="sphere",
-            size=str(self.probe_radius),
-            rgba=".20 .65 .95 1",
-            contype="2",
-            conaffinity="1",
-            condim="1",
-            solref=".005 1",
-            solimp=".95 .99 .0001",
+            type=mj.mjtGeom.mjGEOM_SPHERE,
+            size=[self.probe_radius, 0, 0],
+            rgba=[0.20, 0.65, 0.95, 1],
+            contype=2,
+            conaffinity=1,
+            condim=1,
+            solref=[0.005, 1],
+            solimp=[0.95, 0.99, 0.0001, 0.5, 2],
         )
-        ET.SubElement(
-            probe,
-            "geom",
-            type="cylinder",
-            pos="0 0 .025",
-            size=".003 .02",
-            rgba=".5 .55 .6 1",
-            contype="0",
-            conaffinity="0",
+        probe.add_geom(
+            type=mj.mjtGeom.mjGEOM_CYLINDER,
+            pos=[0, 0, 0.025],
+            size=[0.003, 0.02, 0],
+            rgba=[0.5, 0.55, 0.6, 1],
+            contype=0,
+            conaffinity=0,
         )
-        deformable = ET.SubElement(root, "deformable")
         for material, (name, tissue) in enumerate(TISSUES.items()):
             ids, elements = np.unique(
                 self.tetrahedra[self.material_ids == material], return_inverse=True
             )
-            flex = ET.SubElement(
-                deformable,
-                "flex",
+            spec.add_flex(
                 name=name,
-                dim="3",
-                radius="0",
-                body=" ".join(f"node_{i}" for i in ids),
-                element=vector(elements),
-                rgba=vector(tissue.rgba),
-                group=str(material),
+                dim=3,
+                radius=0,
+                vertbody=[f"node_{i}" for i in ids],
+                elem=elements.ravel(),
+                rgba=tissue.rgba,
+                group=material,
+                young=tissue.young,
+                poisson=tissue.poisson,
+                damping=0.0001,
+                contype=int(name == "skin"),
+                conaffinity=2 if name == "skin" else 0,
+                condim=1,
+                selfcollide=mj.mjtFlexSelf.mjFLEXSELF_NONE,
+                solref=[0.005, 1],
+                solimp=[0.95, 0.99, 0.0001, 0.5, 2],
             )
-            ET.SubElement(
-                flex,
-                "elasticity",
-                young=str(tissue.young),
-                poisson=str(tissue.poisson),
-                damping=".0001",
-            )
-            ET.SubElement(
-                flex,
-                "contact",
-                contype="1" if name == "skin" else "0",
-                conaffinity="2" if name == "skin" else "0",
-                condim="1",
-                selfcollide="none",
-                solref=".005 1",
-                solimp=".95 .99 .0001",
-            )
-        return ET.tostring(root, encoding="unicode")
+        return spec
 
     def _find_touch_height(self, x):
         """Calibrate zero depth against actual faceted skin/probe collision."""
@@ -464,8 +429,7 @@ class ForearmSim:
         return (
             f"{t:.2f} s | {location} | {phase}\n"
             f"Indentation: {depth * 1000:.2f} mm | Upward probe force: {force:.3f} N\n"
-            "Rigid radius/ulna; bonded muscle, fat, skin | illustrative passive model\n"
-            "P: pause | R: restart | E: mesh | 1: skin | 2: fat | 3: muscle"
+            "Rigid radius/ulna; bonded muscle, fat, skin | illustrative passive model"
         )
 
     def write_csv(self, path):
@@ -517,94 +481,32 @@ def run_headless(sim):
     return np.asarray(forces)
 
 
-def force_figure(sim):
-    figure = mj.MjvFigure()
-    mj.mjv_defaultFigure(figure)
-    figure.title = "Force (N) vs depth"
-    figure.xlabel = "Indentation (mm)"
-    figure.flg_legend = True
-    figure.linename[0] = "Above radius (N)"
-    figure.linename[1] = "Between bones (N)"
-    figure.linergb[0] = [0.3, 0.7, 1]
-    figure.linergb[1] = [1, 0.65, 0.2]
-    for site in range(2):
-        rows = [
-            row
-            for row in sim.history
-            if row[1] == site and row[2] in ("Indent", "Hold", "Release")
-        ]
-        limit = figure.linedata.shape[1] // 2
-        rows = rows[-limit:]
-        figure.linepnt[site] = len(rows)
-        figure.linedata[site, : 2 * len(rows)] = np.array(
-            [[r[3] * 1000, r[4]] for r in rows]
-        ).ravel()
-    return figure
-
-
 def run_viewer(sim):
+    """Run both indentation sites and display their measured force."""
     import mujoco.viewer
 
-    keys = SimpleQueue()
-    paused = False
-    with mujoco.viewer.launch_passive(
-        sim.model,
-        sim.data,
-        key_callback=keys.put,
-        show_left_ui=False,
-        show_right_ui=False,
-    ) as viewer:
-        with viewer.lock():
-            viewer.cam.lookat[:] = [0, 0, 0.085]
-            viewer.cam.distance = 0.48
-            viewer.cam.azimuth = 135
-            viewer.cam.elevation = -25
-        last_sample = -1
+    with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
+        viewer.cam.lookat[:] = [0, 0, 0.085]
+        viewer.cam.distance = 0.48
+        viewer.cam.azimuth = 135
+        viewer.cam.elevation = -25
         while viewer.is_running():
             start = time.perf_counter()
-            while not keys.empty():
-                key = keys.get_nowait()
-                if key == ord("P"):
-                    paused = not paused
-                elif key == ord("R"):
-                    sim.reset()
-                elif key == ord("E"):
-                    with viewer.lock():
-                        flag = mj.mjtVisFlag.mjVIS_FLEXEDGE
-                        viewer.opt.flags[flag] = not viewer.opt.flags[flag]
-                elif key in (ord("1"), ord("2"), ord("3")):
-                    group = {ord("1"): 2, ord("2"): 1, ord("3"): 0}[key]
-                    with viewer.lock():
-                        viewer.opt.flexgroup[group] = not viewer.opt.flexgroup[group]
-                last_sample = -1
-            if not paused and sim.data.time < sim.duration:
+            with viewer.lock():
                 for _ in range(round(1 / (60 * sim.timestep))):
+                    if sim.data.time >= sim.duration:
+                        break
                     sim.step()
                     if time.perf_counter() - start > 0.010:
                         break
-            if last_sample != len(sim.history):
-                viewer.set_texts(
-                    [
-                        (
-                            mj.mjtFontScale.mjFONTSCALE_100,
-                            mj.mjtGridPos.mjGRID_TOPLEFT,
-                            ("PAUSED\n" if paused else "") + sim.status(),
-                            "",
-                        )
-                    ]
+            viewer.set_texts(
+                (
+                    mj.mjtFontScale.mjFONTSCALE_100,
+                    mj.mjtGridPos.mjGRID_TOPLEFT,
+                    sim.status(),
+                    "",
                 )
-                viewport = viewer.viewport
-                width = min(400, viewport.width // 2)
-                height = min(230, viewport.height // 3)
-                viewer.set_figures(
-                    [
-                        (
-                            mj.MjrRect(viewport.width - width, 0, width, height),
-                            force_figure(sim),
-                        )
-                    ]
-                )
-                last_sample = len(sim.history)
+            )
             viewer.sync()
             time.sleep(max(0, 1 / 60 - (time.perf_counter() - start)))
 

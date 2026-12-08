@@ -11,7 +11,6 @@ boundaries. It is not a continuous fracture solver or a calibrated material.
 
 import argparse
 import time
-from queue import SimpleQueue
 
 import mujoco as mj
 import numpy as np
@@ -190,11 +189,8 @@ def main():
         return
     import mujoco.viewer
 
-    print(__doc__, "Press R to reset.", flush=True)
-    keys = SimpleQueue()
-    with mujoco.viewer.launch_passive(
-        model, data, show_right_ui=False, key_callback=keys.put
-    ) as viewer:
+    print(__doc__, flush=True)
+    with mujoco.viewer.launch_passive(model, data) as viewer:
         viewer.cam.lookat[:] = [0, 0, 0.7]
         viewer.cam.distance = 2.0
         viewer.cam.azimuth = 125
@@ -204,9 +200,6 @@ def main():
         ):
             start = time.monotonic()
             with viewer.lock():
-                while not keys.empty():
-                    if keys.get() == ord("R"):
-                        reset(model, data)
                 for _ in range(round(0.016 / model.opt.timestep)):
                     step(model, data, args.strength)
                 broken = model.neq - int(data.eq_active.sum())
@@ -214,7 +207,7 @@ def main():
                 (
                     mj.mjtFontScale.mjFONTSCALE_100,
                     mj.mjtGridPos.mjGRID_TOPLEFT,
-                    f"Breakable welds: {broken}/{model.neq} broken | threshold: {args.strength:g} N\nR: reset",
+                    f"Breakable welds: {broken}/{model.neq} broken | threshold: {args.strength:g} N",
                     "",
                 )
             )

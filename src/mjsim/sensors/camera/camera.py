@@ -58,6 +58,10 @@ class Camera:
         if not os.path.exists(self._save_dir):
             os.makedirs(self._save_dir)
 
+    def close(self) -> None:
+        """Release the offscreen renderer when image capture is finished."""
+        self._renderer.close()
+
     @property
     def height(self) -> int:
         """

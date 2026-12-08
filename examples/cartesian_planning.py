@@ -2,22 +2,18 @@
 Cartesian/task-space planning demo.
 
 Places a UR10e arm in a home configuration, generates a Cartesian end-effector
-path around an obstacle with ``mjsim.utils.ompl.xplan``, solves position IK for the waypoints, and plays the
-motion back kinematically. No dynamics step is used; the viewer is run with
-``dyn=False`` and the playback thread refreshes poses with ``mj_forward``.
+path around an obstacle with ``mjsim.utils.ompl.xplan``, solves position IK for
+the waypoints, and plays the motion back kinematically with ``mj_forward``.
 """
 
 import time
 
-import cv2
-import glfw
 import mujoco as mj
 import numpy as np
 from physics.palette import apply_palette
 from robot_descriptions import ur10e_mj_description
 
 import mjsim as ms
-from mjsim.sensors.camera import Camera
 from mjsim.utils.ompl import xplan
 
 HOME_Q = np.array([0.0, -np.pi / 2, np.pi / 2, -np.pi / 2, -np.pi / 2, 0.0])
@@ -25,9 +21,8 @@ OBSTACLE_RADIUS = 0.11
 N_PLAYBACK_SAMPLES = 220
 
 
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(self) -> None:
-        super().__init__()
         self._model, self._data = self._init()
         self.ur = ms.Robot(self.model, self.data, "ur/")
         self.site_name = self.ur.info.site_names[0]
@@ -43,19 +38,9 @@ class Sim(ms.BaseSim):
         self.q_waypoints = self._solve_path_ik(self.cartesian_path)
         self.q_path = self._densify_joint_path(self.q_waypoints, N_PLAYBACK_SAMPLES)
         self.path_index = 0
-        self.playing = True
 
         self._add_path_visuals()
         mj.mj_forward(self.model, self.data)
-
-        self.camera = Camera(
-            self.model,
-            self.data,
-            cam_name="front",
-            width=640,
-            height=480,
-            save_dir="tmp/cartesian_planning/",
-        )
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
         scene = ms.empty_scene(
@@ -66,13 +51,6 @@ class Sim(ms.BaseSim):
 
         ur = mj.MjSpec.from_file(ur10e_mj_description.MJCF_PATH)
         scene.attach(ur, "ur/", frame=scene.worldbody.add_frame())
-
-        scene.worldbody.add_camera(
-            name="front",
-            pos=[0.25, -1.35, 0.95],
-            euler=[0.95, 0.0, 0.25],
-            fovy=45.0,
-        )
 
         model = scene.compile()
         apply_palette(model, ("obstacle", "path_segment", "goal"))
@@ -158,13 +136,14 @@ class Sim(ms.BaseSim):
         source = np.linspace(0.0, 1.0, len(q_waypoints))
         target = np.linspace(0.0, 1.0, n_samples)
         return np.column_stack(
-            [np.interp(target, source, q_waypoints[:, i]) for i in range(q_waypoints.shape[1])]
+            [
+                np.interp(target, source, q_waypoints[:, i])
+                for i in range(q_waypoints.shape[1])
+            ]
         )
 
     def _add_path_visuals(self) -> None:
-        # Visual-only geoms can be added through the model after compile by using user
-        # scene geoms, but keeping them in the compiled model makes camera captures
-        # include the planned path. Rebuild once with the solved path markers attached.
+        # Rebuild with the solved path as visual-only geometry.
         scene = ms.empty_scene(
             sim_name="cartesian_planning_demo",
             statistic_center=(-0.45, 0.0, 0.45),
@@ -199,7 +178,9 @@ class Sim(ms.BaseSim):
             contype=0,
             conaffinity=0,
         )
-        for i, (a, b) in enumerate(zip(self.cartesian_path[:-1], self.cartesian_path[1:])):
+        for i, (a, b) in enumerate(
+            zip(self.cartesian_path[:-1], self.cartesian_path[1:])
+        ):
             scene.worldbody.add_geom(
                 name=f"path_segment_{i}",
                 type=mj.mjtGeom.mjGEOM_CAPSULE,
@@ -209,13 +190,6 @@ class Sim(ms.BaseSim):
                 contype=0,
                 conaffinity=0,
             )
-        scene.worldbody.add_camera(
-            name="front",
-            pos=[0.25, -1.35, 0.95],
-            euler=[0.95, 0.0, 0.25],
-            fovy=45.0,
-        )
-
         self._model = scene.compile()
         apply_palette(self._model, ("obstacle", "path_segment", "goal"))
         self._data = mj.MjData(self._model)
@@ -235,45 +209,24 @@ class Sim(ms.BaseSim):
     def data(self) -> mj.MjData:
         return self._data
 
-    def keyboard_callback(self, key: int) -> None:
-        if key == glfw.KEY_C:
-            rgb = self.camera.image
-            cv2.imshow("cartesian planning camera", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
-            cv2.waitKey(1)
-            print(f"Captured image from camera 'front': {rgb.shape} {rgb.dtype}")
-
-        if key == glfw.KEY_P:
-            self.playing = not self.playing
-            print("Playback:", "running" if self.playing else "paused")
-
-        if key == glfw.KEY_R:
-            self.path_index = 0
-            self._set_robot_q(self.q_path[0])
-            print("Reset kinematic playback.")
-
-        if key == glfw.KEY_Q:
-            cv2.destroyAllWindows()
-
     def _set_robot_q(self, q: np.ndarray) -> None:
         self.data.qpos[self.joint_qpos_ids] = q
         self.data.qvel[self.joint_dof_ids] = 0.0
         mj.mj_forward(self.model, self.data)
 
-    @ms.thread
-    def play_kinematic_path(self, ss: ms.SimSync) -> None:
-        while True:
-            if self.playing:
-                self._set_robot_q(self.q_path[self.path_index])
-                self.path_index = (self.path_index + 1) % len(self.q_path)
-            ss.step()
-            time.sleep(0.01)
+    def run(self) -> None:
+        import mujoco.viewer
+
+        with mujoco.viewer.launch_passive(self.model, self.data) as viewer:
+            while viewer.is_running():
+                with viewer.lock():
+                    self._set_robot_q(self.q_path[self.path_index])
+                    self.path_index = (self.path_index + 1) % len(self.q_path)
+                viewer.sync()
+                time.sleep(0.01)
 
 
 if __name__ == "__main__":
     sim = Sim()
     print(f"Generated {len(sim.q_waypoints)} Cartesian IK waypoints.")
-    print("Press C in the MuJoCo viewer to capture the camera image.")
-    print("Press P to pause/resume kinematic playback.")
-    print("Press R to reset the path.")
-    print("Press Q to close OpenCV image windows.")
-    sim.run(dyn=False)
+    sim.run()

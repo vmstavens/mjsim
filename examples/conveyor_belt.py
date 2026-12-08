@@ -5,7 +5,6 @@ https://www.youtube.com/watch?v=PdSdrqhSiZA. Native surface velocities drive
 contact friction; the bags have free joints and no actuators or scripted forces.
 Requires MuJoCo 3.11 or newer. Assets are bundled for offline use.
 
-Space reverses all surfaces, P pauses/resumes them, and Backspace resets the scene.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ import argparse
 import math
 import time
 from pathlib import Path
-from queue import SimpleQueue
 
 import mujoco as mj
 import numpy as np
@@ -49,7 +47,7 @@ class Sim:
                 "The luggage carousel requires MuJoCo >=3.11 for native surfacevel contacts."
             )
         self.speed = speed
-        self.m = mj.MjModel.from_xml_path(str(MODEL_PATH))
+        self.m = mj.MjSpec.from_file(str(MODEL_PATH)).compile()
         # Keep a dark transport surface and island, neutral rails, and distinct bags.
         apply_palette(
             self.m,
@@ -75,19 +73,12 @@ class Sim:
 
     def reset(self) -> None:
         mj.mj_resetData(self.m, self.d)
-        self.direction = 1.0
-        self.paused = False
-        self._update_surfaces()
+        self.m.geom_surfacevel[:] = self.base_surface_velocity
         mj.mj_forward(self.m, self.d)
 
-    def _update_surfaces(self) -> None:
-        self.m.geom_surfacevel[:] = self.base_surface_velocity * (
-            0 if self.paused else self.direction
-        )
-
     def reverse(self) -> None:
-        self.direction *= -1
-        self._update_surfaces()
+        """Reverse the prescribed surface velocities without applying bag forces."""
+        self.m.geom_surfacevel[:] *= -1
 
     def step(self) -> None:
         mj.mj_step(self.m, self.d)
@@ -95,15 +86,6 @@ class Sim:
             raise RuntimeError("Conveyor produced a non-finite state")
         if any(warning.number for warning in self.d.warning):
             raise RuntimeError("MuJoCo reported a conveyor simulation warning")
-
-    def key_callback(self, key: int) -> None:
-        if key == 32:
-            self.reverse()
-        elif key == 80:
-            self.paused = not self.paused
-            self._update_surfaces()
-        elif key == 259:
-            self.reset()
 
     def run_headless(self, steps: int) -> None:
         for _ in range(steps):
@@ -125,20 +107,11 @@ class Sim:
     def run_viewer(self) -> None:
         import mujoco.viewer
 
-        print(
-            "Space: reverse | P: stop/start surfaces | Backspace: reset | Close viewer: exit"
-        )
-        keys = SimpleQueue()
-        with mujoco.viewer.launch_passive(
-            self.m, self.d, key_callback=keys.put
-        ) as viewer:
+        with mujoco.viewer.launch_passive(self.m, self.d) as viewer:
             self.configure_camera(viewer.cam)
             while viewer.is_running():
                 start = time.perf_counter()
                 with viewer.lock():
-                    # Apply UI input on the simulation thread, between steps.
-                    while not keys.empty():
-                        self.key_callback(keys.get_nowait())
                     for _ in range(round(1 / (60 * self.m.opt.timestep))):
                         self.step()
                 viewer.sync()

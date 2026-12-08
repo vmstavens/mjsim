@@ -1,19 +1,132 @@
 """Render the snap-fit opening and a large force graph to an H.264 MP4.
 
 MUJOCO_GL=egl uv run python examples/render_snap_fit.py
-Requires ffmpeg on PATH. The rollout is the same OpeningPlan used by hotkey P.
+Requires ffmpeg on PATH. The opening sequence is specific to this video.
 """
 
 import argparse
 import csv
 import shutil
 import subprocess
+from collections import deque
 from pathlib import Path
 
 import mujoco as mj
 import numpy as np
-from physics.palette import CARBON
-from snap_fit import ForcePlot, OpeningPlan, apply_theme, build_spec, finger_force
+from physics.palette import CARBON, CHARCOAL, FLAME, GRAPHITE, OFF_WHITE, RAISED
+from snap_fit import apply_theme, build_spec, finger_force
+
+
+class OpeningPlan:
+    """Press using the measured finger, then assist lifting with a bounded torque."""
+
+    def __init__(self, model):
+        self.model = model
+        self.mocap = model.body("finger_mocap").mocapid[0]
+        hinge = model.joint("lid_hinge")
+        self.qpos = hinge.qposadr[0]
+        self.dof = hinge.dofadr[0]
+        self.pivot = model.body("lid").pos.copy()
+        self.press_position = np.array([0.128, 0, 0.156])
+        self.torque_limit = 0.045  # N m; separate from the plotted finger force.
+        self.running = False
+        self.phase = "Ready"
+
+    def start(self, data):
+        # Replay always starts from the same closed, unperturbed model.
+        mj.mj_resetData(self.model, data)
+        mj.mj_forward(self.model, data)
+        self.start_position = data.mocap_pos[self.mocap].copy()
+        self.running = True
+        self.phase = "Settling"
+
+    def stop(self, data):
+        self.running = False
+        self.phase = "Manual"
+        data.qfrc_applied[self.dof] = 0
+
+    @staticmethod
+    def smooth(value):
+        value = np.clip(value, 0, 1)
+        return value * value * (3 - 2 * value)
+
+    def update(self, data):
+        if not self.running:
+            return
+        t = data.time
+        angle = 0.0
+        data.qfrc_applied[self.dof] = 0
+        if t < 1:
+            self.phase = "Settling"
+            position = self.start_position
+        elif t < 4:
+            self.phase = "Pressing" if t < 3 else "Holding press"
+            blend = self.smooth((t - 1) / 2)
+            position = self.start_position + blend * (
+                self.press_position - self.start_position
+            )
+        else:
+            self.phase = "Opening" if t < 9 else "Open"
+            target = 1.05 * self.smooth((t - 4) / 5)
+            angle = float(data.qpos[self.qpos])
+            torque = 0.4 * (target - angle) - 0.02 * data.qvel[self.dof]
+            data.qfrc_applied[self.dof] = np.clip(torque, 0, self.torque_limit)
+            # Follow the actual lid angle while retaining the inward squeeze.
+            dx, dy, dz = self.press_position - self.pivot
+            c, s = np.cos(angle), np.sin(angle)
+            position = self.pivot + [c * dx - s * dz, dy, s * dx + c * dz]
+        data.mocap_pos[self.mocap] = position
+        data.mocap_quat[self.mocap] = [np.cos(angle / 2), 0, -np.sin(angle / 2), 0]
+
+
+class ForcePlot:
+    """Recent load-cell force; peak includes every physics step."""
+
+    def __init__(self, window=5):
+        self.window = window
+        self.figure = mj.MjvFigure()
+        mj.mjv_defaultFigure(self.figure)
+        self.figure.xlabel = "Time (s)"
+        self.figure.flg_legend = True
+        self.figure.flg_extend = False
+        self.figure.linewidth = 3
+        self.figure.yformat = "%.2f"
+        self.figure.linename[0] = "|F| (N)"
+        self.figure.linename[1] = "Left press (N)"
+        self.figure.linergb[0] = FLAME[:3]
+        self.figure.linergb[1] = OFF_WHITE[:3]
+        self.figure.figurergba = CARBON
+        self.figure.panergba = CHARCOAL
+        self.figure.legendrgba = RAISED
+        self.figure.textrgb = OFF_WHITE[:3]
+        self.figure.gridrgb = GRAPHITE[:3]
+        self.history = deque(maxlen=1000)
+        self.clear()
+
+    def clear(self):
+        self.history.clear()
+        self.force = np.zeros(3)
+        self.peak = 0.0
+        self.figure.linepnt[:] = 0
+
+    def observe(self, force):
+        self.force = force
+        self.peak = max(self.peak, float(np.linalg.norm(force)))
+
+    def update(self, now, phase="Finger"):
+        magnitude = float(np.linalg.norm(self.force))
+        self.history.append((now, magnitude, max(0.0, -self.force[0])))
+        while self.history and self.history[0][0] < now - self.window:
+            self.history.popleft()
+        rows = np.asarray(self.history)
+        for line in range(2):
+            self.figure.linepnt[line] = len(rows)
+            self.figure.linedata[line, : 2 * len(rows)] = np.column_stack(
+                [rows[:, 0] - now, rows[:, line + 1]]
+            ).ravel()
+        self.figure.range[0] = [-self.window, 0]
+        self.figure.range[1] = [0, max(0.1, float(rows[:, 1:].max()) * 1.15)]
+        self.figure.title = f"{phase}: {magnitude:.3f} N | peak {self.peak:.3f} N"
 
 
 def render_video(output: Path, duration: float = 11, fps: int = 30):

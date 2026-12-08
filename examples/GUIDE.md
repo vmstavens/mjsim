@@ -5,6 +5,10 @@ only imports MuJoCo and NumPy, uses bundled XML assets, and works offline. The
 remaining examples cover robotics, sensing, planning, and experimental modelling.
 Existing script paths are retained so commands and external links keep working.
 
+Scenes are built and modified with `mujoco.MjSpec` in Python. The gallery and
+robot examples load their existing bundled or external MJCF assets with
+`MjSpec.from_file`, then use specs for any scene changes.
+
 Run these commands from the repository root with the project environment:
 
 ```bash
@@ -161,8 +165,8 @@ uv run python examples/conveyor_belt.py --headless --steps 10000
 MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py conveyor_belt --duration 16 --fps 10
 ```
 
-Space reverses all moving surfaces, P stops/starts them, and Backspace resets all
-bags. The preview is a 16-second rollout. The upstream model is bundled and
+The preview is a 16-second rollout; `reverse()` can change surface direction
+from Python. The upstream model is bundled and
 [attributed here](physics/models/UPSTREAM.md).
 
 
@@ -195,7 +199,7 @@ The gripper uses `robot_descriptions` and may download its model on first use.
 
 The drape preview uses ordinary frictional solver contacts, with elastic stiffness
 handled by the `discrete` integrator. Passive flex contacts are frictionless and
-will not hold sheets on a fixed sphere. Run either embedded scene directly:
+will not hold sheets on a fixed sphere. Run either scene directly:
 
 ```bash
 uv run python examples/mj_xml.py drape
@@ -211,13 +215,13 @@ integrates at 2 ms independently of its demonstration sampling interval.
 
 | Script | Simulation | Notes |
 | --- | --- | --- |
-| `conveyor_belt.py` | Three feeder belts deliver six bags to a circular luggage carousel using native surface-velocity contact friction | MuJoCo 3.11+; Space reverses, P stops/starts surfaces, Backspace resets; `--headless`. |
+| `conveyor_belt.py` | Three feeder belts deliver six bags to a circular luggage carousel using native surface-velocity contact friction | MuJoCo 3.11+; `--headless`. |
 | `particle_container.py` | Damped particles stirred by a moving paddle | `--headless`; `--particles` selects approximate count. |
 | `mk_flex.py` | Rope, cloth, soft cube, custom mesh flex, and native elastic cable | `--headless`; uses the `make_flex` API and native rod elasticity (MuJoCo 4.x). |
 | `velux_sealing.py` | Flexible sealing strip built from repeated mesh segments | `--headless`; bundled profile mesh. |
-| `earth_digger.py` | Excavator linkage with slider-crank hydraulic transmissions | Native viewer. |
+| `earth_digger.py` | Excavator linkage with slider-crank hydraulic transmissions | Use the viewer Actuation panel to operate the slew, boom, stick, and bucket. |
 | `mj_tendon_finger.py` | Experimental deformable bunny under an actuated press | Native viewer; newer flex features. |
-| `mj_xml.py` | Inline XML experiments for bags and draped deformables | Select `drape` (default) or `bags`; `--headless --duration 3`. |
+| `mj_xml.py` | MjSpec-built bag and draped deformables | Select `drape` (default) or `bags`; `--headless --duration 3`. |
 | `modelling.py` | Robotiq gripper, bunny, cable, cloth, jello, and free ball | Downloads robot descriptions when uncached. |
 | `deformable_assets.py` | Generate cable and cloth specs and export XML | Utility example. |
 | `dlo-insert.py` | Cable insertion into a pipe | Viser browser viewer. |
@@ -230,11 +234,11 @@ run. Some advanced examples need newer MuJoCo APIs than the package minimum.
 | Script | Demonstration |
 | --- | --- |
 | `sim.py` | Minimal UR5e and Robotiq gripper scene in a passive viewer. |
-| `robot.py` | UR10e and gripper using the `mjsim.Robot` wrapper and keyboard callbacks. |
+| `robot.py` | UR10e and gripper using the `mjsim.Robot` wrapper and native viewer. |
 | `ur5e_control.py` | Despite its filename, a UR10e tool force/torque sensor scene with optional gripper and poking finger. |
 | `mocap_gripper_control.py` | Actuated gripper base picks up, lifts, and rotates a box. Starts with manual controls; `--auto` or `--headless` runs the sequence. |
-| `admittance_controller_gui.py` | UR admittance controller with a contact pusher and interactive controls; see [the controller report](report.md). |
-| `admittance_controller.py` | Convenience entry point for the admittance demo. |
+| `admittance_controller_gui.py` | UR admittance with live mass, damping, stiffness, and force/position plots; see [the controller report](report.md). |
+| `gelsight_demo.py` | GelSight-style virtual gel from camera depth, with a live tactile inset. |
 | `ur10e_dmp_cartesian.py` | Fit a Cartesian DMP to the bundled CSV demonstration and play it on a UR10e. |
 | `controller_dmp.py` | Fit and sample a Cartesian/quaternion DMP without running a simulation. |
 | `cartesian_planning.py` | UR10e Cartesian path playback around an obstacle. |
@@ -246,24 +250,18 @@ run. Some advanced examples need newer MuJoCo APIs than the package minimum.
 
 | Script | Demonstration |
 | --- | --- |
-| `camera_capture.py` | Fixed camera in a box scene; `C` displays a capture with OpenCV. |
-| `gelsight_demo.py` | GelSight-style tactile sensor with a spherical indenter; `G` displays images. |
+| `camera_capture.py` | Capture one RGB image from a fixed camera and save it under `tmp/`. |
+| `gelsight_demo.py` | GelSight-style tactile image and a slider-controlled spherical indenter; `--headless` captures a fixed indentation. |
 | `mocap_sensor.py` | Welded free-body load: compare site force sensor readings with constraint wrenches. |
 | `mocap_sensor_api.py` | Box welded to a mocap load cell through a reusable force/torque helper; `--headless`. |
 | `mocap_sensor_dlo.py` | Hanging cable welded to a mocap load cell with force and torque readings. |
 | `mocap_rod_wall_force_plot.py` | Welded rod pushed into a wall, measuring and optionally plotting force; `--headless`. |
 | `viser.py` | Unitree G1 scene served by `mjviser` at `http://localhost:8080`. |
 
-`test.py` is a local scratch scene with UR10e, gripper, ball, and an optional
-machine-specific Harting connector mesh. Start with a catalogued example above
-for a reproducible demonstration.
-
 ## Overlap and palette review
 
 The [complete example review](REVIEW.md) covers all scripts, their overlapping
-purposes, and current palette coverage. The main cleanup candidates are the
-near-duplicate `test.py` / `robot.py` pair, the convenience admittance wrapper,
-and shared load-cell helpers spread across the force demos. The DMP, planning,
+purposes, and current palette coverage. Some examples share load-cell helpers across the force demos. The DMP, planning,
 and deformable examples also have related themes, but demonstrate distinct APIs
 or physical systems.
 
@@ -274,16 +272,12 @@ sensor responses.
 
 ## Outdoor mobile rover
 
-Run `uv run python examples/outdoor_rover.py` to watch the rover follow a
-circular dirt track. The viewer shows the forward camera and a live top-down
-lidar scan: the green arrow points forward, cyan dots are returns, and the
-outer ring is 8 m. The controller uses ground-truth pose to follow the track;
-it is not a navigation or obstacle-avoidance system.
-
-Add `--manual` to drive using the four wheel velocity sliders in MuJoCo's
-**Actuation** panel. Set the same speed on all four wheels to drive forward;
-different left and right speeds turn the rover. For a non-graphical run, use
-`--headless --duration 10`.
+Run `uv run python examples/outdoor_rover.py` and drive using the four wheel
+velocity sliders in MuJoCo's **Actuation** panel. Set the same speed on all
+four wheels to drive forward; different left and right speeds turn the rover.
+Add `--auto` to follow the circular track using ground-truth pose; this is not
+a navigation or obstacle-avoidance system. For a non-graphical run, use
+`--headless --auto --duration 10`.
 
 `OutdoorRover.read_sensors()` returns ideal IMU-frame velocity, angular velocity
 and specific force, wheel encoder angles and velocities, world-frame ground-truth
@@ -293,7 +287,7 @@ images from a caller-owned MuJoCo renderer. A procedural MuJoCo height field
 provides a continuous contact surface with three sections of increasing
 roughness: easy, moderate, and rough. Starting at the rover and travelling in
 the automatic direction, green, yellow, and red markers indicate the sections;
-the viewer also reports the current section. The height field blends smoothly
+the sections can also be queried from Python. The height field blends smoothly
 between them, including the return to easy at the start of the next lap. The
 dirt road and gravel are visual overlays; the difficulty comes from the
 physical terrain shape, not a change in friction. Grass, shrubs, flowers,
@@ -310,8 +304,8 @@ MUJOCO_GL=egl uv run --with pillow python examples/render_rover_gif.py
 
 ## Surface boat
 
-Run `uv run python examples/surface_boat.py` to follow the boat around the
-buoys. Two site thrusters move the hull, and four sample points apply
+Run `uv run python examples/surface_boat.py` and use the actuator sliders to
+control the propellers. Add `--auto` to follow the route around the buoys. Two site thrusters move the hull, and four sample points apply
 approximate buoyancy and righting forces based on immersion, with a simple
 drag law. A prescribed travelling wave changes both the sampled water height
 and the visual surface; it ramps in over three seconds. Use `--calm` to disable
@@ -320,10 +314,9 @@ coupling between the boat and water.
 
 An ideal GPS at the antenna reports local position and speed over ground, while
 an ideal IMU reports attitude, angular rate and specific force. Heading is
-clockwise from north, with world +X east and +Y north. The viewer plots roll and
-pitch, and GPS antenna height relative to its calm starting height alongside
-the local prescribed wave height. Use `--no-overlay` to hide the instruments and
-plots, or `--headless --duration 10` for a simulation-only run. These are
+clockwise from north, with world +X east and +Y north. Call `read_instruments()`
+from Python to read these values. Use `--headless --auto --duration 10` for a
+simulation-only run. These are
 noise-free simulation measurements, not GPS latitude/longitude or a measurement
 of depth below the hull.
 

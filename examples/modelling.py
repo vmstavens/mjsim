@@ -1,13 +1,13 @@
-import glfw
+"""Combine a gripper, mesh, cable, cloth, and elastic solids in one scene."""
+
 import mujoco as mj
-import spatialmath as sm
 from physics.palette import apply_palette
 from robot_descriptions import robotiq_2f85_mj_description
 
 import mjsim as ms
 
 
-class Sim(ms.BaseSim):
+class Sim:
     def __init__(self):
         self._model, self._data = self._init()
 
@@ -15,7 +15,9 @@ class Sim(ms.BaseSim):
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
 
-        scene = ms.empty_scene(memory="100M", integrator="discrete", solver="CG", noslip_iterations=0)
+        scene = ms.empty_scene(
+            memory="100M", integrator="discrete", solver="CG", noslip_iterations=0
+        )
 
         # load gripper
         gripper = mj.MjSpec.from_file(robotiq_2f85_mj_description.MJCF_PATH)
@@ -23,8 +25,8 @@ class Sim(ms.BaseSim):
         scene.attach(gripper, "gripper/", frame=f_gripper)
 
         # load mesh
-        mesh = ms.mesh("examples/assets/stanford-bunny.obj",model_name="bunny")
-        f_mesh = scene.worldbody.add_frame(pos=[-0.2, 0, 0], euler=[1.57,0,0])
+        mesh = ms.mesh("examples/assets/stanford-bunny.obj", model_name="bunny")
+        f_mesh = scene.worldbody.add_frame(pos=[-0.2, 0, 0], euler=[1.57, 0, 0])
         scene.attach(mesh, prefix="bunny", frame=f_mesh)
 
         # load cable
@@ -59,21 +61,9 @@ class Sim(ms.BaseSim):
     def data(self):
         return self._data
 
-    def keyboard_callback(self, key):
-        if key is glfw.KEY_SPACE:
-            print("Placing ball at [0, 0, 1]...")
-            ms.set_pose(self.model, self.data, "ball", ms.ObjType.BODY, sm.SE3.Tz(1))
-        if key is glfw.KEY_PERIOD:
-            print("Printing gripper information:")
-            print(self.gripper.info)
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            ss.step()
-
 
 if __name__ == "__main__":
-    sim = Sim()
+    import mujoco.viewer
 
-    sim.run()
+    sim = Sim()
+    mujoco.viewer.launch(sim.model, sim.data)

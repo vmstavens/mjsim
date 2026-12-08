@@ -85,13 +85,14 @@ def test_boat_gps_and_imu_readings_use_sensor_pose_and_velocity():
     )
 
 
-def test_boat_plot_draws_instrument_history():
-    flat = [(0, 0, 0, 0, 0), (1, 0, 0, 0, 0)]
-    moving = [(0, 0, 0, 0, 0), (1, 5, -4, 2, -2)]
-    image = boat.instrument_plot(moving)
-    assert image.shape == (150, 620, 3)
-    assert image.dtype == np.uint8
-    assert not np.array_equal(image, boat.instrument_plot(flat))
+def test_manual_thruster_commands_are_preserved():
+    model = boat.build_model()
+    data = boat.reset(model)
+    data.actuator("port").ctrl[0] = 2
+    data.actuator("starboard").ctrl[0] = 3
+    boat.step(model, data, auto=False)
+    assert data.actuator("port").ctrl[0] == 2
+    assert data.actuator("starboard").ctrl[0] == 3
 
 
 def test_boat_buoyancy_oscillations_decay_without_thrusters():

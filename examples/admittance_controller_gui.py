@@ -1,12 +1,14 @@
+"""Explore a UR admittance controller and its force response in a browser GUI."""
+
 import argparse
 import sys
+from collections import deque
 from pathlib import Path
+from threading import RLock
 
-import glfw
 import mujoco as mj
 import numpy as np
 from physics.palette import FLAME, apply_palette, rgb8
-from robot_descriptions import ur10e_mj_description
 
 import mjsim as ms
 from mjsim.utils.math import rotvec_to_quat
@@ -16,41 +18,10 @@ removed_paths = [
     path for path in sys.path if Path(path or ".").resolve() == EXAMPLES_DIR
 ]
 sys.path[:] = [path for path in sys.path if Path(path or ".").resolve() != EXAMPLES_DIR]
-import viser  # noqa: E402
-from mjviser import Viewer  # noqa: E402
+import viser
+from mjviser import Viewer
 
 sys.path[:0] = removed_paths
-
-
-CONTROLLER_EQUATIONS = """
-This GUI is intentionally written as a compact example of 6D admittance plus
-inverse-dynamics torque control.
-
-```text
-Measured wrench:
-F = clip_deadband(force_sign  * R_loadcell f_sensor)
-T = clip_deadband(torque_sign * R_flange   t_sensor)
-
-Admittance target:
-M x_ddot + D x_dot + K x = F
-I r_ddot + Dr r_dot + Kr r = T
-p_target = p_home + x
-q_target = quat(r) * q_home
-
-Cartesian tracking:
-e = [p_target - p_actual, rotvec(q_target * inverse(q_actual))]
-xdot = J(q) qdot
-xddot_des = Kp e - Kd xdot
-Kd = 2 damping_ratio sqrt(Kp)
-
-Damped least-squares acceleration:
-qddot_des = J^T (J J^T + lambda^2 I)^-1 xddot_des
-
-Inverse dynamics motor torque:
-tau_raw = inverse_dynamics(q, qdot, qddot_des)
-tau_cmd = clip(tau_raw, motor torque limits)
-```
-"""
 
 
 def use_motor_actuators(robot_spec: mj.MjSpec) -> None:
@@ -64,7 +35,69 @@ def use_motor_actuators(robot_spec: mj.MjSpec) -> None:
         actuator.forcerange = torque_range
 
 
-class Sim(ms.BaseSim):
+def add_wrist_load_cell(ur: mj.MjSpec) -> None:
+    """Place the supplied UR wrist collision cylinder downstream of the sensor.
+
+    The source robot's visible mesh stays on the wrist. Its collision cylinder is
+    copied to a light sensor-mounted flange, so contact forces pass through the
+    load cell instead of bypassing it.
+    """
+    wrist = ur.site("attachment_site").parent
+    source = next(
+        (
+            geom
+            for geom in wrist.geoms
+            if geom.type == mj.mjtGeom.mjGEOM_CYLINDER
+            and (geom.contype or geom.conaffinity)
+        ),
+        None,
+    )
+    if source is None:
+        raise ValueError("The UR wrist has no cylindrical collision geometry")
+    loadcell = wrist.add_body(name="load_cell", mass=1e-6)
+    loadcell.add_site(name="loadcell", size=[0.01], rgba=[1, 1, 1, 0])
+    flange = loadcell.add_body(name="flange")
+    flange.add_geom(
+        name="flange_geom",
+        type=mj.mjtGeom.mjGEOM_CYLINDER,
+        pos=source.pos.copy(),
+        quat=source.quat.copy(),
+        size=source.size.copy(),
+        friction=source.friction.copy(),
+        solref=source.solref.copy(),
+        solimp=source.solimp.copy(),
+        condim=source.condim,
+        contype=source.contype,
+        conaffinity=source.conaffinity,
+        mass=1e-4,
+        rgba=[0.5, 0.5, 0.5, 0.45],
+    )
+    # Disable only the copied upstream collider; otherwise contact can skip the sensor.
+    source.contype = 0
+    source.conaffinity = 0
+    flange.add_site(
+        name="actual_frame",
+        pos=source.pos.copy(),
+        size=[0.008],
+        rgba=[0.0, 1.0, 0.0, 1.0],
+    )
+    ur.add_sensor(
+        name="force",
+        type=mj.mjtSensor.mjSENS_FORCE,
+        objtype=mj.mjtObj.mjOBJ_SITE,
+        objname="loadcell",
+        dim=3,
+    )
+    ur.add_sensor(
+        name="torque",
+        type=mj.mjtSensor.mjSENS_TORQUE,
+        objtype=mj.mjtObj.mjOBJ_SITE,
+        objname="actual_frame",
+        dim=3,
+    )
+
+
+class Sim:
     def __init__(self):
         self._model, self._data = self._init()
         self.ur = ms.Robot(self.model, self.data, "ur/")
@@ -112,55 +145,15 @@ class Sim(ms.BaseSim):
         self.raw_torque = np.zeros(self.ur.info.n_actuators)
         self.torque_limits = self.ur.info.actuator_limits
         self.update_target_frame()
-        self.step_count = 0
-        self.last_toggle_time = -1.0
 
     def _init(self) -> tuple[mj.MjModel, mj.MjData]:
+        from robot_descriptions import ur10e_mj_description
+
         scene = ms.empty_scene()
         ur = mj.MjSpec.from_file(ur10e_mj_description.MJCF_PATH)
         use_motor_actuators(ur)
 
-        wrist = ur.site("attachment_site").parent
-        for geom in wrist.geoms:
-            if geom.type == mj.mjtGeom.mjGEOM_CYLINDER:
-                geom.contype = 0
-                geom.conaffinity = 0
-
-        loadcell = wrist.add_body(name="load_cell", mass=1e-6)
-        loadcell.add_site(name="loadcell", size=0.01)
-        flange = loadcell.add_body(name="flange")
-        flange.add_geom(
-            name="flange_geom",
-            type=mj.mjtGeom.mjGEOM_CYLINDER,
-            pos=[0, 0.097, 0],
-            quat=[1, 1, 0, 0],
-            size=[0.046, 0.02],
-            mass=1e-4,
-            contype=1,
-            conaffinity=1,
-            rgba=[0.5, 0.5, 0.5, 0.0],
-        )
-        flange.add_site(
-            name="actual_frame",
-            pos=[0, 0.097, 0],
-            size=[0.018],
-            rgba=[0.0, 1.0, 0.0, 1.0],
-        )
-
-        ur.add_sensor(
-            name="force",
-            type=mj.mjtSensor.mjSENS_FORCE,
-            objtype=mj.mjtObj.mjOBJ_SITE,
-            objname="loadcell",
-            dim=3,
-        )
-        ur.add_sensor(
-            name="torque",
-            type=mj.mjtSensor.mjSENS_TORQUE,
-            objtype=mj.mjtObj.mjOBJ_SITE,
-            objname="actual_frame",
-            dim=3,
-        )
+        add_wrist_load_cell(ur)
 
         scene.attach(ur, "ur/", frame=scene.worldbody.add_frame())
         self._add_target_frame(scene)
@@ -364,41 +357,6 @@ class Sim(ms.BaseSim):
         site_rot = self.data.site_xmat[self.actual_site_id].reshape(3, 3)
         return site_rot @ self.torque_site_frame()
 
-    def print_force_reading(self) -> None:
-        force = self.force_world_frame()
-        torque = self.torque_world_frame()
-        print(
-            "wrench sensor: "
-            f"enabled={self.force_enabled} | "
-            f"|F_world|={np.linalg.norm(force): .2f} N | "
-            f"|T_world|={np.linalg.norm(torque): .2f} N m | "
-            f"target_offset={self.admittance_offset} | "
-            f"target_rotvec={self.admittance_rotvec} | "
-            f"|tau_cmd|_inf={np.abs(self.torque).max(): .2f} N m | "
-            f"pusher_z={self.pusher_position(): .4f}",
-            flush=True,
-        )
-
-    def keyboard_callback(self, key):
-        if key == glfw.KEY_SPACE:
-            if self.data.time - self.last_toggle_time < 0.25:
-                return
-            self.last_toggle_time = self.data.time
-            self.force_enabled = not self.force_enabled
-            self.update_pusher_control()
-        elif key == glfw.KEY_F:
-            self.print_force_reading()
-
-    @ms.thread
-    def see_me_run(self, ss: ms.SimSync):
-        while True:
-            self.update_pusher_control()
-            self.step_admittance_controller()
-            ss.step()
-            self.step_count += 1
-            if self.step_count % 100 == 0:
-                self.print_force_reading()
-
 
 def reset_sim(sim: Sim) -> None:
     mj.mj_resetDataKeyframe(sim.model, sim.data, sim.model.keyframe("ur/home").id)
@@ -420,15 +378,35 @@ def reset_sim(sim: Sim) -> None:
     sim.update_pusher_control()
 
 
-def add_float_control(
-    server: viser.ViserServer,
-    sim: Sim,
-    label: str,
-    attr: str,
-    minimum: float,
-    maximum: float,
-    step: float,
-):
+class ResponseHistory:
+    """Recent signed world-Z force and flange displacements."""
+
+    def __init__(self, max_samples=200):
+        self.samples = deque(maxlen=max_samples)
+
+    def clear(self):
+        self.samples.clear()
+
+    def sample(self, sim):
+        actual = sim.data.site_xpos[sim.actual_site_id] - sim.home_target_pos
+        self.samples.append(
+            (
+                float(sim.data.time),
+                float(sim.force_world_frame()[2]),
+                float(sim.admittance_offset[2] * 1000),
+                float(actual[2] * 1000),
+            )
+        )
+
+    def arrays(self):
+        # Two points let the chart initialize before the first physics sample.
+        values = np.asarray(self.samples, dtype=float)
+        if len(values) < 2:
+            return (np.array([0.0, 0.001]), *(np.zeros(2) for _ in range(3)))
+        return tuple(values[:, i] for i in range(4))
+
+
+def add_float_control(server, sim, lock, label, attr, minimum, maximum, step):
     handle = server.gui.add_slider(
         label,
         min=minimum,
@@ -438,215 +416,88 @@ def add_float_control(
     )
 
     @handle.on_update
-    def _(_event) -> None:
-        setattr(sim, attr, float(handle.value))
+    def _(_event):
+        with lock:
+            setattr(sim, attr, float(handle.value))
 
     return handle
 
 
-def add_bool_control(server: viser.ViserServer, sim: Sim, label: str, attr: str):
-    handle = server.gui.add_checkbox(label, initial_value=bool(getattr(sim, attr)))
-
-    @handle.on_update
-    def _(_event) -> None:
-        setattr(sim, attr, bool(handle.value))
-        if attr == "force_enabled":
-            sim.update_pusher_control()
-
-    return handle
-
-
-def add_gui(server: viser.ViserServer, sim: Sim):
+def add_gui(server, sim, lock, history):
+    """Expose the translational admittance and a movable response overlay."""
     server.gui.configure_theme(dark_mode=True, brand_color=rgb8(FLAME))
     server.gui.set_panel_label("Admittance Controller")
     server.gui.add_markdown(
-        "Tune the 6D admittance controller live. "
-        "Off-white sphere: actual flange; orange box: compliant target."
+        "Tune the virtual mass, damping and stiffness while the simulation runs. "
+        "The pale marker is the actual flange and the orange marker is its target."
     )
-    with server.gui.add_folder("Controller Equations", expand_by_default=True):
-        server.gui.add_markdown(CONTROLLER_EQUATIONS)
+    pusher = server.gui.add_checkbox("Apply contact force", initial_value=False)
 
-    with server.gui.add_folder("Pusher", expand_by_default=True):
-        pusher_enabled = add_bool_control(
-            server,
-            sim,
-            "Enable physical pusher",
-            "force_enabled",
-        )
-        add_float_control(
-            server,
-            sim,
-            "Pusher penetration offset [m]",
-            "pusher_penetration_offset",
-            0.035,
-            0.075,
-            0.001,
-        )
+    @pusher.on_update
+    def _(_event):
+        with lock:
+            sim.force_enabled = bool(pusher.value)
+            sim.update_pusher_control()
 
-    with server.gui.add_folder("Translational Admittance", expand_by_default=True):
-        add_float_control(server, sim, "Mass [kg]", "admittance_mass", 0.5, 30.0, 0.5)
-        add_float_control(
-            server,
-            sim,
-            "Damping [N s/m]",
-            "admittance_damping",
-            10.0,
-            600.0,
-            5.0,
+    with server.gui.add_folder("Translational admittance", expand_by_default=True):
+        mass = add_float_control(
+            server, sim, lock, "Mass [kg]", "admittance_mass", 0.5, 30, 0.5
         )
-        add_float_control(
-            server,
-            sim,
-            "Stiffness [N/m]",
-            "admittance_stiffness",
-            100.0,
-            10000.0,
-            50.0,
+        damping = add_float_control(
+            server, sim, lock, "Damping [N s/m]", "admittance_damping", 10, 600, 5
         )
-        add_float_control(
-            server,
-            sim,
-            "Max target offset [m]",
-            "max_target_offset",
-            0.005,
-            0.25,
-            0.005,
+        stiffness = add_float_control(
+            server, sim, lock, "Stiffness [N/m]", "admittance_stiffness", 100, 10000, 50
         )
-
-    with server.gui.add_folder("Rotational Admittance", expand_by_default=True):
-        add_float_control(
-            server,
-            sim,
-            "Inertia [kg m^2]",
-            "admittance_rot_inertia",
-            0.02,
-            3.0,
-            0.02,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Rot damping [N m s/rad]",
-            "admittance_rot_damping",
-            0.2,
-            40.0,
-            0.2,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Rot stiffness [N m/rad]",
-            "admittance_rot_stiffness",
-            1.0,
-            200.0,
-            1.0,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Max target rotvec [rad]",
-            "max_target_rotvec",
-            0.02,
-            1.0,
-            0.01,
-        )
-
-    with server.gui.add_folder("Wrench Filtering", expand_by_default=False):
-        add_float_control(
-            server,
-            sim,
-            "Force deadband [N]",
-            "force_deadband",
-            0.0,
-            50.0,
-            0.5,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Force limit [N]",
-            "force_limit",
-            5.0,
-            1000.0,
-            5.0,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Torque deadband [N m]",
-            "torque_deadband",
-            0.0,
-            2.0,
-            0.01,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Torque limit [N m]",
-            "torque_limit",
-            0.1,
-            50.0,
-            0.1,
-        )
-
-    with server.gui.add_folder("Torque Tracking", expand_by_default=False):
-        add_float_control(
-            server,
-            sim,
-            "Position gain [1/s^2]",
-            "tracking_pos_gain",
-            0.0,
-            500.0,
-            5.0,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Orientation gain [1/s^2]",
-            "tracking_ori_gain",
-            0.0,
-            300.0,
-            5.0,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Damping ratio",
-            "tracking_damping_ratio",
-            0.0,
-            3.0,
-            0.05,
-        )
-        add_float_control(
-            server,
-            sim,
-            "DLS damping",
-            "tracking_dls_damping",
-            0.001,
-            0.2,
-            0.001,
-        )
-        add_float_control(
-            server,
-            sim,
-            "Torque limit scale",
-            "torque_limit_scale",
-            0.05,
-            1.0,
-            0.05,
-        )
-        add_float_control(server, sim, "Force sign", "force_sign", -1.0, 1.0, 2.0)
-        add_float_control(server, sim, "Torque sign", "torque_sign", -1.0, 1.0, 2.0)
-
     readout = server.gui.add_text("State", "", multiline=True, disabled=True)
-    reset_button = server.gui.add_button("Reset simulation", color="gray")
+    reset = server.gui.add_button("Reset simulation", color="gray")
 
-    @reset_button.on_click
-    def _(_event) -> None:
-        reset_sim(sim)
-        pusher_enabled.value = sim.force_enabled
+    panel = server.gui.add_panel()
+    with panel.add_tab("Response"):
+        empty = history.arrays()
+        axes = (
+            {"stroke": "#d6dadd", "grid": {"stroke": "#3a3f45"}},
+            {"stroke": "#d6dadd", "grid": {"stroke": "#3a3f45"}},
+        )
+        force_chart = server.gui.add_uplot(
+            data=(empty[0], empty[1]),
+            series=(
+                {},
+                {"label": "Measured world Z [N]", "stroke": "#ff8549", "width": 2},
+            ),
+            title="Force [N]",
+            scales={"x": {"time": False}},
+            axes=axes,
+            height=145,
+        )
+        displacement_chart = server.gui.add_uplot(
+            data=(empty[0], empty[2], empty[3]),
+            series=(
+                {},
+                {"label": "Target", "stroke": "#ff8549", "width": 2},
+                {"label": "Actual", "stroke": "#e4ecee", "width": 2},
+            ),
+            title="World Z displacement [mm]",
+            scales={"x": {"time": False}},
+            axes=axes,
+            height=145,
+        )
+        server.gui.add_markdown(
+            "Time: simulation seconds. Force is the signed sensor reading."
+        )
+    panel.float(x=-16, y=-16, width=420, height=390)
 
-    return readout
+    @reset.on_click
+    def _(_event):
+        with lock:
+            reset_sim(sim)
+            history.clear()
+            pusher.value = False
+            empty = history.arrays()
+            force_chart.data = (empty[0], empty[1])
+            displacement_chart.data = (empty[0], empty[2], empty[3])
+
+    return readout, force_chart, displacement_chart, (mass, damping, stiffness, pusher)
 
 
 def format_readout(sim: Sim) -> str:
@@ -673,21 +524,38 @@ def main() -> None:
 
     sim = Sim()
     server = viser.ViserServer(port=args.port)
-    readout = add_gui(server, sim)
+    lock = RLock()
+    history = ResponseHistory()
+    readout, force_chart, displacement_chart, controls = add_gui(
+        server, sim, lock, history
+    )
     step_count = 0
 
     def step(_model: mj.MjModel, _data: mj.MjData) -> None:
         nonlocal step_count
-        sim.update_pusher_control()
-        sim.step_admittance_controller()
-        mj.mj_step(sim.model, sim.data)
-
-        step_count += 1
-        if step_count % 25 == 0:
-            readout.value = format_readout(sim)
+        with lock:
+            sim.update_pusher_control()
+            sim.step_admittance_controller()
+            mj.mj_step(sim.model, sim.data)
+            step_count += 1
+            if step_count % 50 == 0:
+                mj.mj_forward(sim.model, sim.data)
+                history.sample(sim)
+                times, force, target, actual = history.arrays()
+                force_chart.data = (times, force)
+                displacement_chart.data = (times, target, actual)
+                readout.value = format_readout(sim)
 
     def reset(_model: mj.MjModel, _data: mj.MjData) -> None:
-        reset_sim(sim)
+        nonlocal step_count
+        with lock:
+            reset_sim(sim)
+            history.clear()
+            step_count = 0
+            controls[3].value = False
+            times, force, target, actual = history.arrays()
+            force_chart.data = (times, force)
+            displacement_chart.data = (times, target, actual)
 
     print(f"Viser admittance controller GUI: http://localhost:{args.port}")
     viewer = Viewer(sim.model, sim.data, step_fn=step, reset_fn=reset, server=server)

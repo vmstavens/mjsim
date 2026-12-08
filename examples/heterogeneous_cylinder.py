@@ -1,17 +1,17 @@
 """Compress a solid cylinder with a bonded stiff core and soft outer coat.
 
 Run: uv run python examples/heterogeneous_cylinder.py [--headless]
-The translucent coat can be hidden with C; this changes only visualization.
+Use the viewer visualization controls to hide the translucent coat.
 Both regions have equal density and extend the full height of the cylinder.
 """
 
 from __future__ import annotations
 
 import argparse
-import xml.etree.ElementTree as ET
 
+import mujoco as mj
 import numpy as np
-from heterogeneous_cube import HeterogeneousCubeSim, run_viewer, vector
+from heterogeneous_cube import HeterogeneousCubeSim, run_viewer
 
 
 class HeterogeneousCylinderSim(HeterogeneousCubeSim):
@@ -72,21 +72,20 @@ class HeterogeneousCylinderSim(HeterogeneousCubeSim):
     def _soft_element_mask(self):
         return self._material_mask.copy()
 
-    def _xml(self):
-        # Reuse the cube's shared-node bodies, lumped masses, elastic material
-        # definitions, collision filtering, and load trajectory.
-        root = ET.fromstring(super()._xml())
-        root.set("model", "Stiff cylindrical core with soft coat")
-        base = root.find("worldbody/geom[@type='box']")
-        base.set("type", "cylinder")
-        base.set("size", vector([0.075, self.base_height / 2]))
-        plate = root.find("worldbody/body[@name='plate']/geom")
-        plate.set("type", "cylinder")
-        plate.set("size", vector([0.075, self.plate_half_height]))
-        coat = root.find("deformable/flex[@name='soft']")
-        coat.set("rgba", ".95 .46 .16 .28")
-        coat.set("group", "1")
-        return ET.tostring(root, encoding="unicode")
+    def _build_spec(self):
+        # Reuse the cube's shared nodes and change the support and plate shapes.
+        spec = super()._build_spec()
+        spec.modelname = "Stiff cylindrical core with soft coat"
+        support = spec.geom("support")
+        support.type = mj.mjtGeom.mjGEOM_CYLINDER
+        support.size[:] = [0.075, self.base_height / 2, 0]
+        plate = spec.geom("press")
+        plate.type = mj.mjtGeom.mjGEOM_CYLINDER
+        plate.size[:] = [0.075, self.plate_half_height, 0]
+        coat = spec.flex("soft")
+        coat.rgba[:] = [0.95, 0.46, 0.16, 0.28]
+        coat.group = 1
+        return spec
 
     def __init__(self):
         super().__init__()
@@ -141,8 +140,7 @@ class HeterogeneousCylinderSim(HeterogeneousCubeSim):
             f"Blue core: {self.stiff_young / 1000:g} kPa | shortening {core:.2f}%\n"
             f"Orange coat: {self.soft_young / 1000:g} kPa | shortening {coat:.2f}%\n"
             f"Mean axial elastic stress: core {core_stress:.2f}, coat {coat_stress:.2f} kPa\n"
-            f"Both: density {self.density:g} kg/m^3 | bonded radial interface\n"
-            "P: pause/resume | R: reset | E: mesh edges | C: show/hide coat"
+            f"Both: density {self.density:g} kg/m^3 | bonded radial interface"
         )
 
 
@@ -189,7 +187,7 @@ def main():
     if args.headless:
         run_headless(sim)
     else:
-        run_viewer(sim, coat_group=1)
+        run_viewer(sim)
 
 
 if __name__ == "__main__":

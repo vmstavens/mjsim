@@ -10,13 +10,11 @@ from __future__ import annotations
 
 import argparse
 import time
-import xml.etree.ElementTree as ET
 from itertools import pairwise
-from queue import SimpleQueue
 
 import mujoco as mj
 import numpy as np
-from dlo_knot import _vector, knot_points, overhand_core_count
+from dlo_knot import knot_points, overhand_core_count
 
 from mjsim.utils.knot_closure import KnotProgress, outer_return_arc
 
@@ -72,90 +70,74 @@ class OverhandTyingSim:
             )
 
     def _build_model(self, points):
-        root = ET.Element("mujoco", model="mocap_overhand_tying")
-        ET.SubElement(root, "compiler", angle="radian")
-        ET.SubElement(
-            root,
-            "option",
-            timestep=str(self.timestep),
-            gravity="0 0 0",
-            integrator="implicitfast",
-            iterations="80",
-            tolerance="1e-9",
-        )
-        ET.SubElement(root, "statistic", center="0 0.1 0.5", extent="1.4")
-        world = ET.SubElement(root, "worldbody")
-        ET.SubElement(world, "light", pos="0 -1 2", dir="0 0 -1")
-        ET.SubElement(
-            world, "geom", type="plane", size="1 1 0.01", rgba="0.12 0.14 0.16 1"
+        """Build the cable and its two idealized mocap endpoint handles."""
+        spec = mj.MjSpec()
+        spec.modelname = "mocap_overhand_tying"
+        spec.option.timestep = self.timestep
+        spec.option.gravity[:] = 0
+        spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+        spec.option.iterations = 80
+        spec.option.tolerance = 1e-9
+        spec.stat.center[:] = [0, 0.1, 0.5]
+        spec.stat.extent = 1.4
+        world = spec.worldbody
+        world.add_light(pos=[0, -1, 2], dir=[0, 0, -1])
+        world.add_geom(
+            type=mj.mjtGeom.mjGEOM_PLANE, size=[1, 1, 0.01], rgba=[0.12, 0.14, 0.16, 1]
         )
         parent = world
         for i in range(len(points) - 1):
-            body = ET.SubElement(
-                parent,
-                "body",
+            body = parent.add_body(
                 name=f"cable_{i}",
-                pos=_vector(points[i] if i == 0 else points[i] - points[i - 1]),
+                pos=points[i] if i == 0 else points[i] - points[i - 1],
             )
             if i == 0:
-                ET.SubElement(body, "freejoint")
-                ET.SubElement(
-                    body, "site", name="cable_start", size="0.003", rgba="0 0 0 0"
-                )
+                body.add_freejoint()
+                body.add_site(name="cable_start", size=[0.003, 0, 0], rgba=[0, 0, 0, 0])
             else:
-                ET.SubElement(
-                    body, "joint", type="ball", stiffness="0.02", damping="0.001"
+                body.add_joint(
+                    type=mj.mjtJoint.mjJNT_BALL, stiffness=[0.02], damping=[0.001]
                 )
             delta = points[i + 1] - points[i]
-            ET.SubElement(
-                body,
-                "geom",
-                type="capsule",
-                size=str(self.radius),
-                fromto=_vector(np.r_[np.zeros(3), delta]),
-                mass="0.004",
-                friction="0.3 0.01 0.001",
-                solref="0.004 1",
-                rgba="0.95 0.72 0.15 1",
+            body.add_geom(
+                type=mj.mjtGeom.mjGEOM_CAPSULE,
+                size=[self.radius, 0, 0],
+                fromto=np.r_[np.zeros(3), delta],
+                mass=0.004,
+                friction=[0.3, 0.01, 0.001],
+                solref=[0.004, 1],
+                rgba=[0.95, 0.72, 0.15, 1],
             )
             parent = body
-        ET.SubElement(
-            parent,
-            "site",
-            name="cable_end",
-            pos=_vector(delta),
-            size="0.003",
-            rgba="0 0 0 0",
+        parent.add_site(
+            name="cable_end", pos=delta, size=[0.003, 0, 0], rgba=[0, 0, 0, 0]
         )
-        equality = ET.SubElement(root, "equality")
         for name, endpoint, position, color in (
-            ("held_gripper", "cable_start", points[0], "0.3 0.9 0.5 1"),
-            ("working_gripper", "cable_end", points[-1], "0.3 0.65 1 1"),
+            ("held_gripper", "cable_start", points[0], [0.3, 0.9, 0.5, 1]),
+            ("working_gripper", "cable_end", points[-1], [0.3, 0.65, 1, 1]),
         ):
-            body = ET.SubElement(
-                world, "body", name=name, mocap="true", pos=_vector(position)
-            )
-            # These are idealized endpoint handles, not collision-enabled jaws.
-            ET.SubElement(
-                body,
-                "geom",
-                type="sphere",
-                size="0.012",
+            body = world.add_body(name=name, mocap=1, pos=position)
+            body.add_geom(
+                type=mj.mjtGeom.mjGEOM_SPHERE,
+                size=[0.012, 0, 0],
                 rgba=color,
-                contype="0",
-                conaffinity="0",
+                contype=0,
+                conaffinity=0,
             )
-            ET.SubElement(
-                body, "site", name=f"{name}_site", size="0.003", rgba="0 0 0 0"
+            body.add_site(name=f"{name}_site", size=[0.003, 0, 0], rgba=[0, 0, 0, 0])
+            constraint = (
+                mj.mjtEq.mjEQ_CONNECT
+                if self.gripper_constraint == "connect"
+                else mj.mjtEq.mjEQ_WELD
             )
-            ET.SubElement(
-                equality,
-                self.gripper_constraint,
-                site1=f"{name}_site",
-                site2=endpoint,
-                solref="0.004 1",
+            spec.add_equality(
+                type=constraint,
+                objtype=mj.mjtObj.mjOBJ_SITE,
+                name1=f"{name}_site",
+                name2=endpoint,
+                solref=[0.004, 1],
             )
-        return mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+        return spec.compile()
 
     @staticmethod
     def _blend(start, end, fraction):
@@ -428,63 +410,32 @@ class StraightOverhandTyingSim(OverhandTyingSim):
 
 
 def run_viewer(sim):
+    """Show the tying sequence and its measured knot classification."""
     import mujoco.viewer
 
-    keys = SimpleQueue()
-    paused = False
-    controls = "P: pause/resume | R: reset | gray/red: virtual return valid/invalid"
-    print(controls)
-    with mujoco.viewer.launch_passive(
-        sim.model,
-        sim.data,
-        key_callback=keys.put,
-        show_left_ui=False,
-        show_right_ui=False,
-    ) as viewer:
-        with viewer.lock():
-            viewer.cam.lookat[:] = sim.camera_lookat
-            viewer.cam.distance = sim.camera_distance
-            viewer.cam.azimuth = 90
-            viewer.cam.elevation = sim.camera_elevation
+    with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
+        viewer.cam.lookat[:] = sim.camera_lookat
+        viewer.cam.distance = sim.camera_distance
+        viewer.cam.azimuth = 90
+        viewer.cam.elevation = sim.camera_elevation
         previous_sample = -1
         while viewer.is_running():
             start = time.perf_counter()
-            while not keys.empty():
-                key = keys.get_nowait()
-                if key == ord("P"):
-                    paused = not paused
-                elif key == ord("R"):
-                    sim.reset()
-                previous_sample = -1
-            if not paused:
+            with viewer.lock():
                 for _ in range(round(1 / (60 * sim.timestep))):
                     sim.step()
                     if time.perf_counter() - start >= 0.010:
                         break
-            with viewer.lock():
                 sim.draw_closure(viewer.user_scn)
             if previous_sample != len(sim.history):
-                status = ("PAUSED\n" if paused else "") + sim.status()
-                if hasattr(viewer, "set_texts"):
-                    viewer.set_texts(
-                        [
-                            (
-                                mj.mjtFontScale.mjFONTSCALE_100,
-                                mj.mjtGridPos.mjGRID_TOPLEFT,
-                                status,
-                                "",
-                            ),
-                            (
-                                mj.mjtFontScale.mjFONTSCALE_100,
-                                mj.mjtGridPos.mjGRID_BOTTOMLEFT,
-                                controls
-                                + "\nDetection depends on the displayed closure convention.",
-                                "",
-                            ),
-                        ]
+                viewer.set_texts(
+                    (
+                        mj.mjtFontScale.mjFONTSCALE_100,
+                        mj.mjtGridPos.mjGRID_TOPLEFT,
+                        sim.status(),
+                        "",
                     )
-                else:
-                    print(status, flush=True)
+                )
                 previous_sample = len(sim.history)
             viewer.sync()
             time.sleep(max(0, 1 / 60 - (time.perf_counter() - start)))

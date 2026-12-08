@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import argparse
 import time
-import xml.etree.ElementTree as ET
-from queue import SimpleQueue
 
 import mujoco as mj
 import numpy as np
@@ -81,32 +79,22 @@ def knot_points(knot: str, count: int = 48) -> np.ndarray:
     return p
 
 
-def _vector(values):
-    return " ".join(format(float(v), ".16g") for v in values)
-
-
 class KnotSim:
     def __init__(self, knot=None, count=48):
         self.knots = (knot,) if knot is not None else tuple(EXAMPLE_TARGETS)
-        root = ET.Element("mujoco", model="closed_knots")
-        ET.SubElement(root, "compiler", angle="radian")
-        ET.SubElement(
-            root,
-            "option",
-            timestep="0.001",
-            gravity="0 0 0",
-            integrator="implicitfast",
-            iterations="100",
-            tolerance="1e-10",
+        spec = mj.MjSpec()
+        spec.modelname = "closed_knots"
+        spec.option.timestep = 0.001
+        spec.option.gravity[:] = 0
+        spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+        spec.option.iterations = 100
+        spec.option.tolerance = 1e-10
+        spec.stat.center[:] = [0, 0, 0.4]
+        spec.stat.extent = 3.0
+        spec.worldbody.add_light(pos=[0, -1, 2], dir=[0, 0, -1])
+        spec.worldbody.add_geom(
+            type=mj.mjtGeom.mjGEOM_PLANE, size=[2, 1, 0.01], rgba=[0.12, 0.14, 0.16, 1]
         )
-        ET.SubElement(root, "statistic", center="0 0 0.4", extent="3.0")
-        world = ET.SubElement(root, "worldbody")
-        ET.SubElement(world, "light", pos="0 -1 2", dir="0 0 -1")
-        ET.SubElement(
-            world, "geom", type="plane", size="2 1 0.01", rgba="0.12 0.14 0.16 1"
-        )
-        contact = ET.SubElement(root, "contact")
-        equality = ET.SubElement(root, "equality")
         colors = (
             (0.3, 0.75, 0.95, 1),
             (0.95, 0.4, 0.12, 1),
@@ -120,8 +108,8 @@ class KnotSim:
                 x, y = 0.0, 0.0
             points = knot_points(name, count) + [x, y, 0]
             self.label_positions[name] = np.array([x, y - 0.38, 0.4])
-            self._add_cable(world, contact, equality, points, name, colors[index])
-        self.model = mj.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+            self._add_cable(spec, points, name, colors[index])
+        self.model = spec.compile()
         self.data = mj.MjData(self.model)
         self.cable_body_ids = {
             name: np.array(
@@ -141,68 +129,54 @@ class KnotSim:
         self.reset()
 
     @staticmethod
-    def _add_cable(world, contact, equality, points, name, color):
+    def _add_cable(spec, points, name, color):
+        """Add a closed capsule chain and its endpoint constraint."""
         count = len(points)
-        parent = world
+        parent = spec.worldbody
         radius = min(
             0.003,
             0.15 * np.min(np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)),
         )
         for i, point in enumerate(points):
             offset = point if i == 0 else point - points[i - 1]
-            body = ET.SubElement(
-                parent, "body", name=f"{name}/cable_{i}", pos=_vector(offset)
-            )
+            body = parent.add_body(name=f"{name}/cable_{i}", pos=offset)
             if i == 0:
-                ET.SubElement(body, "freejoint")
-                ET.SubElement(
-                    body,
-                    "site",
-                    name=f"{name}/start",
-                    size="0.006",
-                    rgba="0.3 0.9 0.5 1",
+                body.add_freejoint()
+                body.add_site(
+                    name=f"{name}/start", size=[0.006, 0, 0], rgba=[0.3, 0.9, 0.5, 1]
                 )
             else:
-                ET.SubElement(
-                    body, "joint", type="ball", damping="0.002", stiffness="0.02"
+                body.add_joint(
+                    type=mj.mjtJoint.mjJNT_BALL, damping=[0.002], stiffness=[0.02]
                 )
             delta = points[(i + 1) % count] - point
-            ET.SubElement(
-                body,
-                "geom",
-                type="capsule",
-                size=str(radius),
-                fromto=_vector(np.r_[np.zeros(3), delta]),
-                mass=str(0.2 / count),
-                rgba=_vector(
-                    (0.55, 0.6, 0.65, 1)
-                    if name == "overhand" and i >= overhand_core_count(count) - 1
-                    else color
-                ),
-                friction="0.5 0.01 0.001",
-                solref="0.004 1",
+            body.add_geom(
+                type=mj.mjtGeom.mjGEOM_CAPSULE,
+                size=[radius, 0, 0],
+                fromto=np.r_[np.zeros(3), delta],
+                mass=0.2 / count,
+                rgba=(0.55, 0.6, 0.65, 1)
+                if name == "overhand" and i >= overhand_core_count(count) - 1
+                else color,
+                friction=[0.5, 0.01, 0.001],
+                solref=[0.004, 1],
             )
             parent = body
-        ET.SubElement(
-            parent,
-            "site",
+        parent.add_site(
             name=f"{name}/end",
-            pos=_vector(points[0] - points[-1]),
-            size="0.004",
-            rgba="1 1 1 1",
+            pos=points[0] - points[-1],
+            size=[0.004, 0, 0],
+            rgba=[1, 1, 1, 1],
         )
-        ET.SubElement(
-            contact,
-            "exclude",
-            body1=f"{name}/cable_0",
-            body2=f"{name}/cable_{count - 1}",
+        spec.add_exclude(
+            bodyname1=f"{name}/cable_0", bodyname2=f"{name}/cable_{count - 1}"
         )
-        ET.SubElement(
-            equality,
-            "connect",
-            site1=f"{name}/start",
-            site2=f"{name}/end",
-            solref="0.002 1",
+        spec.add_equality(
+            type=mj.mjtEq.mjEQ_CONNECT,
+            objtype=mj.mjtObj.mjOBJ_SITE,
+            name1=f"{name}/start",
+            name2=f"{name}/end",
+            solref=[0.002, 1],
         )
 
     def reset(self):
@@ -277,76 +251,35 @@ class KnotSim:
 
 
 def run_viewer(sim: KnotSim) -> None:
-    """Run native MuJoCo rendering and process keyboard input between steps."""
+    """Show the four closed cables and their current classifications."""
     import mujoco.viewer
 
-    controls = "D: disturb all cables | R: reset all | P: pause"
-    print(controls)
     print("Fingerprint matches are not general knot-equivalence proofs.")
-    keys = SimpleQueue()
-    paused = False
-    next_update = 0.0
-    with mujoco.viewer.launch_passive(
-        sim.model,
-        sim.data,
-        key_callback=keys.put,
-        show_left_ui=False,
-        show_right_ui=False,
-    ) as viewer:
-        with viewer.lock():
-            viewer.cam.lookat[:] = [0, 0, 0.4]
-            viewer.cam.distance = 3.0
-            viewer.cam.azimuth = 90
-            viewer.cam.elevation = -70
-            sim.add_labels(viewer.user_scn)
+    sim.disturb()
+    with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
+        viewer.cam.lookat[:] = [0, 0, 0.4]
+        viewer.cam.distance = 3.0
+        viewer.cam.azimuth = 90
+        viewer.cam.elevation = -70
+        sim.add_labels(viewer.user_scn)
+        next_update = 0.0
         while viewer.is_running():
             start = time.perf_counter()
-            # The passive viewer synchronizes model/data in sync(). Keep
-            # physics and classification outside its rendering mutex.
-            while not keys.empty():
-                key = keys.get_nowait()
-                if key == ord("D"):
-                    sim.disturb()
-                elif key == ord("R"):
-                    sim.reset()
-                elif key == ord("P"):
-                    paused = not paused
-                next_update = 0.0
-            if not paused:
-                # Bound physics work per frame. On slower machines simulation
-                # time advances more slowly instead of starving viewer updates.
-                deadline = start + 0.010
+            with viewer.lock():
                 for _ in range(max(1, round(1 / (60 * sim.model.opt.timestep)))):
                     sim.step()
-                    if time.perf_counter() >= deadline:
+                    if time.perf_counter() - start >= 0.010:
                         break
             if start >= next_update:
-                status = sim.status()
-                next_update = start + 0.25
-            else:
-                status = None
-            if status is not None:
-                if hasattr(viewer, "set_texts"):
-                    viewer.set_texts(
-                        [
-                            (
-                                mj.mjtFontScale.mjFONTSCALE_100,
-                                mj.mjtGridPos.mjGRID_TOPLEFT,
-                                ("Paused\n" if paused else "Running\n") + status,
-                                "",
-                            ),
-                            (
-                                mj.mjtFontScale.mjFONTSCALE_100,
-                                mj.mjtGridPos.mjGRID_BOTTOMLEFT,
-                                controls
-                                + "\nFingerprint match only; not an equivalence proof.",
-                                "",
-                            ),
-                        ]
+                viewer.set_texts(
+                    (
+                        mj.mjtFontScale.mjFONTSCALE_100,
+                        mj.mjtGridPos.mjGRID_TOPLEFT,
+                        sim.status(),
+                        "",
                     )
-                else:
-                    # Older MuJoCo releases do not expose custom text overlays.
-                    print(status, flush=True)
+                )
+                next_update = start + 0.25
             viewer.sync()
             time.sleep(max(0, 1 / 60 - (time.perf_counter() - start)))
 

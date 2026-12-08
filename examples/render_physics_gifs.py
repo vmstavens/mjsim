@@ -25,6 +25,8 @@ from PIL import Image, ImageDraw
 
 EXTRA_DURATIONS = {
     "bronchoscope": 28,
+    "admittance_controller_gui": 8,
+    "gelsight_demo": 6,
     "fracture_adhesion": 4,
     "adhesion_twist": 4,
     "breakable_bonds": 2,
@@ -54,7 +56,7 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
     camera = mj.MjvCamera()
     if name in EXTRA_DURATIONS:
         module = importlib.import_module(name)
-        if name in DIRECT_SCENES:
+        if name in DIRECT_SCENES or name == "gelsight_demo":
             sim = None
         elif name == "bronchoscope":
             sim = module.BronchoscopeSim(module.default_airway())
@@ -68,10 +70,16 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
         if name in DIRECT_SCENES:
             model = module.build_model()
             data = module.reset(model)
+        elif name == "gelsight_demo":
+            model = module.build_model()
+            data = mj.MjData(model)
+            # Begin and end the loop at the same unpressed position.
+            data.joint("indenter").qpos[0] = -0.055
+            data.actuator("indent").ctrl[0] = -0.055
         else:
             model, data = (
                 (sim.model, sim.data)
-                if name in ("mj_xml", "bronchoscope")
+                if name in ("mj_xml", "bronchoscope", "admittance_controller_gui")
                 else (sim.m, sim.d)
             )
         if name == "conveyor_belt":
@@ -82,6 +90,8 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             else:
                 lookat, distance, azimuth, elevation = {
                     "mj_xml": ([0, 0, 0.4], 2.1, 125, -25),
+                    "gelsight_demo": ([0, 0, 0.03], 0.12, 135, -18),
+                    "admittance_controller_gui": ([0, 0.35, 0.5], 1.8, 135, -22),
                     "bronchoscope": ([0.04, 0, 0.17], 0.65, 105, -18),
                     "fracture_adhesion": ([0, -0.15, 0.65], 2.1, 125, -18),
                     "adhesion_twist": ([0, 0, 0.4], 2.0, 135, -18),
@@ -103,6 +113,18 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 sim.step(10)
             elif name == "mj_xml":
                 mj.mj_step(model, data)
+            elif name == "gelsight_demo":
+                progress = np.clip((data.time - 1.0) / 2.0, 0, 1)
+                release = np.clip((data.time - 4.0) / 1.5, 0, 1)
+                data.actuator("indent").ctrl[0] = -0.055 - 0.015 * progress * (
+                    1 - release
+                )
+                mj.mj_step(model, data)
+            elif name == "admittance_controller_gui":
+                sim.force_enabled = 1.0 <= data.time < 5.0
+                sim.update_pusher_control()
+                sim.step_admittance_controller()
+                mj.mj_step(model, data)
             else:
                 sim.step()
     else:
@@ -115,6 +137,7 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
 
     mj.mj_forward(model, data)
     frames = []
+    admittance_history = []
     with ExitStack() as stack:
         renderer = stack.enter_context(mj.Renderer(model, height=270, width=360))
         tip_renderer = (
@@ -122,6 +145,12 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             if name == "bronchoscope"
             else None
         )
+        tactile_sensor = None
+        if name == "gelsight_demo":
+            from mjsim.sensors.gelsight_mini import GelSightMini
+
+            tactile_sensor = GelSightMini(model, data, cam_name="gelsight")
+            stack.callback(tactile_sensor.close)
         for frame in range(math.ceil(duration * fps)):
             target_time = frame / fps
             while data.time < target_time:
@@ -138,8 +167,55 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 track_camera(name, model, data, camera)
             elif name in EXTRA_DURATIONS and hasattr(module, "update_camera"):
                 module.update_camera(model, data, camera)
+            if tactile_sensor is not None:
+                # mj_step advances qpos after computing derived positions. Refresh
+                # once so both views use the exact same simulation state.
+                mj.mj_forward(model, data)
             renderer.update_scene(data, camera=camera)
             rendered = Image.fromarray(renderer.render())
+            if tactile_sensor is not None:
+                image = module._without_visible_shell(
+                    model, lambda: tactile_sensor.tactile_image
+                )
+                image = Image.fromarray(image).resize((120, 90))
+                draw = ImageDraw.Draw(rendered)
+                draw.rectangle(
+                    (226, 156, 353, 263), fill=(17, 18, 20), outline=(173, 176, 181)
+                )
+                draw.text((231, 159), "Tactile image", fill=(242, 242, 238))
+                rendered.paste(image, (230, 170))
+            if name == "admittance_controller_gui":
+                mj.mj_forward(model, data)
+                actual = data.site_xpos[sim.actual_site_id] - sim.home_target_pos
+                admittance_history.append(
+                    (
+                        float(sim.force_world_frame()[2]),
+                        float(sim.admittance_offset[2] * 1000),
+                        float(actual[2] * 1000),
+                    )
+                )
+                # Compact fixed-scale response traces, matching the live GUI's units.
+                draw = ImageDraw.Draw(rendered)
+                draw.rectangle(
+                    (214, 4, 355, 113), fill=(17, 18, 20), outline=(110, 115, 120)
+                )
+                draw.text((219, 7), "FORCE Z [N]", fill=(242, 242, 238))
+                draw.text((219, 61), "Z POSITION [mm]", fill=(242, 242, 238))
+                for column, low, high, top, color in (
+                    (0, -80, 80, 20, (255, 128, 69)),
+                    (1, -40, 40, 74, (255, 128, 69)),
+                    (2, -40, 40, 74, (242, 242, 238)),
+                ):
+                    points = []
+                    for i, sample in enumerate(admittance_history):
+                        x = 219 + round(130 * i / max(1, math.ceil(duration * fps) - 1))
+                        y = top + round(
+                            34
+                            * (1 - np.clip((sample[column] - low) / (high - low), 0, 1))
+                        )
+                        points.append((x, y))
+                    if len(points) > 1:
+                        draw.line(points, fill=color, width=2)
             if name == "breakable_bonds":
                 draw = ImageDraw.Draw(rendered)
                 broken = model.neq - int(data.eq_active.sum())

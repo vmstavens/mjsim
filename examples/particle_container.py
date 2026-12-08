@@ -1,3 +1,5 @@
+"""Stir damped particles in a container with a moving paddle."""
+
 from __future__ import annotations
 
 import argparse

@@ -1,7 +1,7 @@
 """A sensor-equipped skid-steer rover in an outdoor-style MuJoCo scene.
 
-Run ``python examples/outdoor_rover.py`` to follow the circular track, or
-add ``--manual`` to drive with the Actuation sliders. Use ``--headless`` for a
+Use the Actuation sliders to drive, or add ``--auto`` to follow the circular
+track. Use ``--headless`` for a
 non-graphical run. The sensor API is usable without the viewer; see
 OutdoorRover.read_sensors and camera_image.
 All sensor values are ideal simulation measurements in SI units.
@@ -609,55 +609,6 @@ def follow_track(sim):
     sim.command(3.2 - turn, 3.2 + turn)
 
 
-def lidar_image(angles, ranges, size=240):
-    """Render current lidar returns in robot coordinates (+X is up)."""
-    import cv2
-
-    image = np.full((size, size, 3), (20, 28, 38), dtype=np.uint8)
-    center = (size // 2, size // 2)
-    radius = size // 2 - 16
-    for fraction in (0.25, 0.5, 0.75, 1.0):
-        cv2.circle(image, center, int(radius * fraction), (67, 82, 95), 1, cv2.LINE_AA)
-    cv2.line(
-        image,
-        (center[0], center[1] - radius),
-        (center[0], center[1] + radius),
-        (67, 82, 95),
-        1,
-    )
-    cv2.line(
-        image,
-        (center[0] - radius, center[1]),
-        (center[0] + radius, center[1]),
-        (67, 82, 95),
-        1,
-    )
-    for angle, distance in zip(angles, ranges):
-        if np.isfinite(distance):
-            x = int(center[0] - radius * distance / LIDAR_RANGE * np.sin(angle))
-            y = int(center[1] - radius * distance / LIDAR_RANGE * np.cos(angle))
-            cv2.circle(image, (x, y), 2, (89, 228, 255), -1, cv2.LINE_AA)
-    cv2.arrowedLine(
-        image,
-        (center[0], center[1] + 6),
-        (center[0], center[1] - 12),
-        (100, 245, 130),
-        2,
-        tipLength=0.45,
-    )
-    cv2.putText(
-        image,
-        "LIDAR  8 m",
-        (8, 17),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.45,
-        (235, 240, 245),
-        1,
-        cv2.LINE_AA,
-    )
-    return image
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true")
@@ -667,22 +618,17 @@ def main():
         help="Optional simulation duration in seconds; default 10 in headless mode",
     )
     parser.add_argument(
-        "--manual", action="store_true", help="Control wheels using the viewer sliders"
-    )
-    parser.add_argument(
-        "--auto", action="store_true", help="Follow the circular track (default)"
+        "--auto", action="store_true", help="Follow the circular track"
     )
     args = parser.parse_args()
     if args.duration is not None and (
         not np.isfinite(args.duration) or args.duration <= 0
     ):
         parser.error("--duration must be finite and positive")
-    if args.auto and args.manual:
-        parser.error("--auto and --manual are mutually exclusive")
     sim = OutdoorRover()
 
     def advance(n):
-        if not args.manual:
+        if args.auto:
             follow_track(sim)
         sim.step(n)
 
@@ -703,62 +649,17 @@ def main():
     # Locally generated MuJoCo stubs omit the Python viewer module.
     from mujoco import viewer as mj_viewer  # ty: ignore[missing-module-member]
 
-    print("Following the circular track. Use --manual for wheel-speed slider control.")
-    with (
-        mj.Renderer(sim.model, height=180, width=240) as renderer,
-        mj_viewer.launch_passive(sim.model, sim.data, show_right_ui=True) as viewer,
-    ):
+    with mj_viewer.launch_passive(sim.model, sim.data, show_right_ui=True) as viewer:
         viewer.cam.lookat[:] = [-3, 3, 0]
         viewer.cam.distance = 7
         viewer.cam.azimuth = 130
         viewer.cam.elevation = -35
-        next_update = 0.0
         while viewer.is_running() and (
             args.duration is None or sim.data.time < args.duration
         ):
             start = time.monotonic()
             with viewer.lock():
                 advance(10)
-                if sim.data.time >= next_update:
-                    s = sim.read_sensors()
-                    image = sim.camera_image(renderer)
-                    next_update = sim.data.time + 0.1
-                else:
-                    s = image = None
-            if s is not None:
-                hits = s["lidar_ranges"][np.isfinite(s["lidar_ranges"])]
-                distance = f"{hits.min():.2f} m" if len(hits) else "none"
-                section = SECTION_NAMES[track_section(*s["position"][:2])]
-                viewer.set_texts(
-                    (
-                        mj.mjtFontScale.mjFONTSCALE_100,
-                        mj.mjtGridPos.mjGRID_TOPLEFT,
-                        (
-                            f"t={s['time']:.1f} s  |  speed={s['velocity_body'][0]:.2f} m/s  |  nearest lidar={distance}\n"
-                            f"{'Manual slider control' if args.manual else 'Following circular track'}  |  Terrain: {section}\n"
-                            "Section markers: green easy  |  yellow moderate  |  red rough"
-                        ),
-                        "",
-                    )
-                )
-                viewport = viewer.viewport
-                scan = lidar_image(s["lidar_angles"], s["lidar_ranges"])
-                viewer.set_images(
-                    [
-                        (
-                            mj.MjrRect(
-                                viewport.left + 10, viewport.bottom + 10, 240, 180
-                            ),
-                            image,
-                        ),
-                        (
-                            mj.MjrRect(
-                                viewport.left + 260, viewport.bottom + 10, 240, 240
-                            ),
-                            scan,
-                        ),
-                    ]
-                )
             viewer.sync()
             time.sleep(max(0, 0.02 - (time.monotonic() - start)))
 

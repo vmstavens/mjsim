@@ -9,9 +9,7 @@ from __future__ import annotations
 import argparse
 import time
 import warnings
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from queue import Empty, SimpleQueue
 
 import mujoco as mj
 import numpy as np
@@ -53,7 +51,7 @@ def default_collision(airway: Path) -> Path | None:
 
 
 def add_airway(
-    root: ET.Element, path: Path, scale: float, *, open_inlet: bool = False
+    spec: mj.MjSpec, path: Path, scale: float, *, open_inlet: bool = False
 ) -> dict[str, bytes]:
     """Translate the supplied OBJ's single MTL material into MuJoCo assets.
 
@@ -112,13 +110,7 @@ def add_airway(
         rotation = np.column_stack((x, np.cross(up, x), up))
         quat = np.empty(4)
         mj.mju_mat2Quat(quat, rotation.ravel())
-        ET.SubElement(
-            root.find("worldbody"),
-            "site",
-            name="airway_entry",
-            pos=" ".join(map(str, entry + offset)),
-            quat=" ".join(map(str, quat)),
-        )
+        spec.worldbody.add_site(name="airway_entry", pos=entry + offset, quat=quat)
 
     properties = {}
     selected = next(iter(materials), None)
@@ -142,14 +134,11 @@ def add_airway(
     alpha = float(properties.get("d", [1.0])[0])
     if "Tr" in properties and "d" not in properties:
         alpha = 1.0 - float(properties["Tr"][0])
-    asset = root.find("asset")
-    material = ET.SubElement(
-        asset,
-        "material",
+    material = spec.add_material(
         name="airway_material",
-        rgba=" ".join([*diffuse, str(alpha)]),
-        specular=str(np.mean([float(v) for v in properties.get("Ks", [0.0])])),
-        shininess=str(np.clip(float(properties.get("Ns", [0.0])[0]) / 1000, 0, 1)),
+        rgba=[*[float(v) for v in diffuse], alpha],
+        specular=float(np.mean([float(v) for v in properties.get("Ks", [0.0])])),
+        shininess=float(np.clip(float(properties.get("Ns", [0.0])[0]) / 1000, 0, 1)),
     )
     virtual_assets = {}
     if "map_Kd" in properties:
@@ -168,14 +157,12 @@ def add_airway(
             if not ok:
                 raise ValueError(f"Cannot convert airway texture: {texture}")
             virtual_assets["airway_texture.png"] = encoded.tobytes()
-            ET.SubElement(
-                asset,
-                "texture",
+            spec.add_texture(
                 name="airway_texture",
-                type="2d",
+                type=mj.mjtTexture.mjTEXTURE_2D,
                 file="airway_texture.png",
             )
-            material.set("texture", "airway_texture")
+            material.textures[mj.mjtTextureRole.mjTEXROLE_RGB] = "airway_texture"
         else:
             warnings.warn(
                 f"Missing MTL texture: {texture}; using Kd color", stacklevel=2
@@ -194,26 +181,22 @@ def add_airway(
                 kept_lines.append(line)
         mesh_file = "airway_open.obj"
         virtual_assets[mesh_file] = "".join(kept_lines).encode()
-    ET.SubElement(
-        asset,
-        "mesh",
+    spec.add_mesh(
         name="airway_mesh",
         file=mesh_file,
-        scale=f"{scale} {scale} {scale}",
-        inertia="shell",
-        maxhullvert="64",
+        scale=[scale] * 3,
+        inertia=mj.mjtMeshInertia.mjMESH_INERTIA_SHELL,
+        maxhullvert=64,
     )
-    ET.SubElement(
-        root.find("worldbody"),
-        "geom",
+    spec.worldbody.add_geom(
         name="airway",
-        type="mesh",
-        mesh="airway_mesh",
+        type=mj.mjtGeom.mjGEOM_MESH,
+        meshname="airway_mesh",
         material="airway_material",
-        pos=" ".join(map(str, offset)),
-        contype="0",
-        conaffinity="0",
-        density="0",
+        pos=offset,
+        contype=0,
+        conaffinity=0,
+        density=0,
     )
     return virtual_assets
 
@@ -225,183 +208,134 @@ def build_model(
     collision: Path | None = None,
     collisions: bool = True,
 ) -> mj.MjModel:
+    """Build the scope, optional airway surface, and tendon controls."""
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError("Airway scale must be finite and positive")
-    root = ET.fromstring("""
-    <mujoco model="airway_bronchoscope">
-      <compiler angle="radian"/>
-      <option timestep="0.001" integrator="implicitfast"/>
-      <statistic center="0 0 0.32" extent="0.8"/>
-      <visual><global offwidth="1200" offheight="900"/>
-        <map znear="0.000125" zfar="4"/>
-        <headlight ambient="0.4 0.4 0.4" diffuse="0.7 0.7 0.7"/>
-      </visual>
-      <default>
-        <geom friction="0.5 0.01 0.001" solref="0.008 1"/>
-        <site size="0.0005" rgba="1 0.5 0.2 0" group="3"/>
-      </default>
-      <asset/>
-      <worldbody>
-        <light pos="0 -0.3 1" dir="0 0 -1"/>
-        <geom name="floor" type="plane" size="0.6 0.5 0.01"/>
-      </worldbody>
-      <tendon/>
-      <actuator/>
-    </mujoco>
-    """)
-    virtual_assets = {}
+
+    spec = mj.MjSpec()
+    spec.modelname = "airway_bronchoscope"
+    spec.compiler.degree = False
+    spec.option.timestep = 0.001
+    spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+    spec.stat.center[:] = [0, 0, 0.32]
+    spec.stat.extent = 0.8
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1200, 900
+    spec.visual.map.znear, spec.visual.map.zfar = 0.000125, 4
+    spec.visual.headlight.ambient[:] = [0.4] * 3
+    spec.visual.headlight.diffuse[:] = [0.7] * 3
+    spec.default.geom.friction[:] = [0.5, 0.01, 0.001]
+    spec.default.geom.solref[:] = [0.008, 1]
+    spec.default.site.size[:] = [0.0005, 0.0005, 0.0005]
+    spec.default.site.rgba[:] = [1, 0.5, 0.2, 0]
+    spec.default.site.group = 3
+    world = spec.worldbody
+    world.add_light(pos=[0, -0.3, 1], dir=[0, 0, -1])
+    world.add_geom(name="floor", type=mj.mjtGeom.mjGEOM_PLANE, size=[0.6, 0.5, 0.01])
+
     if airway is not None:
-        virtual_assets = add_airway(
-            root, Path(airway).expanduser().resolve(), scale, open_inlet=True
+        spec.assets = add_airway(
+            spec, Path(airway).expanduser().resolve(), scale, open_inlet=True
         )
-    world = root.find("worldbody")
-    if airway is not None and collisions:
-        collision = collision or default_collision(Path(airway))
-        if collision is not None:
-            visual_geom = world.find("geom[@name='airway']")
-            surface = ET.SubElement(
-                world,
-                "flexcomp",
-                name="airway_wall",
-                type="mesh",
-                dim="2",
-                rigid="true",
-                file=str(Path(collision).expanduser().resolve()),
-                scale=f"{scale} {scale} {scale}",
-                pos=visual_geom.get("pos"),
-                radius="0.0001",
-                rgba="0.1 0.8 0.3 0",
-                group="5",
-            )
-            ET.SubElement(
-                surface,
-                "contact",
-                selfcollide="none",
-                contype="2",
-                conaffinity="1",
-                condim="3",
-                friction="0.3 0.005 0.0001",
-                solref="0.004 1",
-                solimp="0.95 0.99 0.001",
-            )
-    entry = world.find("site[@name='airway_entry']")
+        if collisions:
+            collision = collision or default_collision(Path(airway))
+            if collision is not None:
+                surface = world.make_flex(
+                    name="airway_wall",
+                    type="mesh",
+                    dim=2,
+                    rigid=True,
+                    file=str(Path(collision).expanduser().resolve()),
+                    scale=[scale] * 3,
+                    pos=spec.geom("airway").pos,
+                    radius=0.0001,
+                )
+                surface.rgba[:] = [0.1, 0.8, 0.3, 0]
+                surface.group = 5
+                surface.selfcollide = mj.mjtFlexSelf.mjFLEXSELF_NONE
+                surface.contype, surface.conaffinity, surface.condim = 2, 1, 3
+                surface.friction[:] = [0.3, 0.005, 0.0001]
+                surface.solref[:] = [0.004, 1]
+                surface.solimp[:3] = [0.95, 0.99, 0.001]
+
+    entry = spec.site("airway_entry")
     base_position = BASE_POSITION
     base_quat = np.array([1.0, 0.0, 0.0, 0.0])
     if entry is not None:
-        base_quat = np.fromstring(entry.get("quat"), sep=" ")
+        base_quat = entry.quat.copy()
         rotation = np.empty(9)
         mj.mju_quat2Mat(rotation, base_quat)
         up = rotation.reshape(3, 3)[:, 2]
-        base_position = np.fromstring(entry.get("pos"), sep=" ") + up * (
-            SHAFT_LENGTH + TIP_LENGTH + ENTRY_GAP
-        )
-    base = ET.SubElement(
-        world,
-        "body",
-        name="base",
-        pos=" ".join(map(str, base_position)),
-        quat=" ".join(map(str, base_quat)),
-        gravcomp="1",
-    )
-    ET.SubElement(
-        base,
-        "joint",
+        base_position = entry.pos + up * (SHAFT_LENGTH + TIP_LENGTH + ENTRY_GAP)
+    base = world.add_body(name="base", pos=base_position, quat=base_quat, gravcomp=1)
+    base.add_joint(
         name="insertion",
-        type="slide",
-        axis="0 0 1",
-        range=f"{INSERTION_RANGE[0]} {INSERTION_RANGE[1]}",
-        damping="2",
+        type=mj.mjtJoint.mjJNT_SLIDE,
+        axis=[0, 0, 1],
+        range=INSERTION_RANGE,
+        damping=[2],
     )
-    ET.SubElement(
-        base,
-        "joint",
+    base.add_joint(
         name="rotation",
-        type="hinge",
-        axis="0 0 1",
-        range="-3.1416 3.1416",
-        damping="0.01",
+        type=mj.mjtJoint.mjJNT_HINGE,
+        axis=[0, 0, 1],
+        range=[-3.1416, 3.1416],
+        damping=[0.01],
     )
-    ET.SubElement(
-        base,
-        "geom",
+    base.add_geom(
         name="handle",
-        type="cylinder",
-        size="0.014 0.025",
-        pos="0 0 0.025",
-        mass="0.12",
+        type=mj.mjtGeom.mjGEOM_CYLINDER,
+        size=[0.014, 0.025, 0],
+        pos=[0, 0, 0.025],
+        mass=0.12,
     )
-    ET.SubElement(
-        base,
-        "geom",
+    base.add_geom(
         name="rotation_marker",
-        type="box",
-        size="0.008 0.002 0.002",
-        pos="0.014 0 0.025",
-        mass="0.001",
+        type=mj.mjtGeom.mjGEOM_BOX,
+        size=[0.008, 0.002, 0.002],
+        pos=[0.014, 0, 0.025],
+        mass=0.001,
     )
-    ET.SubElement(base, "site", name="base_site", pos="0 0 0")
-    actuators = root.find("actuator")
-    ET.SubElement(
-        actuators,
-        "position",
-        name="base_height",
-        joint="insertion",
-        kp="1500",
-        kv="30",
-        ctrlrange=f"{INSERTION_RANGE[0]} {INSERTION_RANGE[1]}",
-    )
-    ET.SubElement(
-        actuators,
-        "position",
-        name="base_rotation",
-        joint="rotation",
-        kp="0.8",
-        kv="0.08",
-        ctrlrange="-3.1416 3.1416",
-    )
+    base.add_site(name="base_site", pos=[0, 0, 0])
+    for name, joint, kp, kv, limits in (
+        ("base_height", "insertion", 1500, 30, INSERTION_RANGE),
+        ("base_rotation", "rotation", 0.8, 0.08, (-3.1416, 3.1416)),
+    ):
+        actuator = spec.add_actuator(
+            name=name, target=joint, trntype=mj.mjtTrn.mjTRN_JOINT, ctrlrange=limits
+        )
+        actuator.set_to_position(kp=kp, kv=kv)
 
     parent = base
     previous_length = 0.0
-    # Discrete elastic rod: ball joints provide bending and twist; passive
-    # joint springs restore the straight shape. No joint angle commands.
+    # Discrete elastic rod: passive ball joints provide bending and twist.
     for section, count, length, radius, stiffness, damping in (
         ("shaft", 20, SHAFT_LENGTH, 0.003, 0.12, 0.002),
         ("tip", 8, TIP_LENGTH, 0.0024, 0.012, 0.0004),
     ):
         segment = length / count
         for i in range(count):
-            # Compensate link weight so this soft demonstration rod follows
-            # the inclined entry axis without gravitational sag into the wall.
-            body = ET.SubElement(
-                parent,
-                "body",
-                name=f"{section}_{i}",
-                pos=f"0 0 {-previous_length}",
-                gravcomp="1",
+            body = parent.add_body(
+                name=f"{section}_{i}", pos=[0, 0, -previous_length], gravcomp=1
             )
             if section != "shaft" or i != 0:
-                ET.SubElement(
-                    body,
-                    "joint",
+                body.add_joint(
                     name=f"{section}_joint_{i}",
-                    type="ball",
-                    stiffness=str(stiffness),
-                    damping=str(damping),
-                    armature="0.000001",
-                    limited="true",
-                    range="0 0.5",
+                    type=mj.mjtJoint.mjJNT_BALL,
+                    stiffness=[stiffness],
+                    damping=[damping],
+                    armature=0.000001,
+                    limited=1,
+                    range=[0, 0.5],
                 )
-            ET.SubElement(
-                body,
-                "geom",
+            body.add_geom(
                 name=f"{section}_geom_{i}",
-                type="capsule",
-                size=str(radius),
-                fromto=f"0 0 0 0 0 {-segment}",
-                density="1100",
+                type=mj.mjtGeom.mjGEOM_CAPSULE,
+                size=[radius, 0, 0],
+                fromto=[0, 0, 0, 0, 0, -segment],
+                density=1100,
             )
             if section == "shaft" and i == count - 1:
-                ET.SubElement(body, "site", name="tip_root", pos=f"0 0 {-segment}")
+                body.add_site(name="tip_root", pos=[0, 0, -segment])
             if (section == "shaft" and i == count - 1) or section == "tip":
                 station = 0 if section == "shaft" else i + 1
                 for name, x, y in (
@@ -410,65 +344,47 @@ def build_model(
                     ("yp", 0, 1),
                     ("ym", 0, -1),
                 ):
-                    ET.SubElement(
-                        body,
-                        "site",
+                    body.add_site(
                         name=f"guide_{name}_{station}",
-                        pos=f"{x * 0.0019} {y * 0.0019} {-segment}",
+                        pos=[x * 0.0019, y * 0.0019, -segment],
                     )
             parent, previous_length = body, segment
-    ET.SubElement(
-        parent,
-        "site",
+    parent.add_site(
         name="scope_tip",
-        pos=f"0 0 {-previous_length}",
-        rgba="1 0.5 0.2 1",
-        size="0.0025",
-        group="0",
+        pos=[0, 0, -previous_length],
+        rgba=[1, 0.5, 0.2, 1],
+        size=[0.0025, 0, 0],
+        group=0,
     )
-    camera_pos = f"0 0 {-previous_length - 0.0032}"
-    ET.SubElement(
-        parent,
-        "camera",
-        name=CAMERA_NAME,
-        pos=camera_pos,
-        fovy="90",
-        ipd="0",
-        mode="fixed",
-    )
-    ET.SubElement(
-        parent,
-        "light",
+    camera_pos = [0, 0, -previous_length - 0.0032]
+    parent.add_camera(name=CAMERA_NAME, pos=camera_pos, fovy=90, ipd=0)
+    parent.add_light(
         name="tip_light",
         pos=camera_pos,
-        dir="0 0 -1",
-        type="spot",
-        cutoff="75",
-        exponent="3",
-        castshadow="false",
-        diffuse="0.65 0.65 0.65",
-        ambient="0.02 0.02 0.02",
-        attenuation="1 0 100",
+        dir=[0, 0, -1],
+        type=mj.mjtLightType.mjLIGHT_SPOT,
+        cutoff=75,
+        exponent=3,
+        castshadow=0,
+        diffuse=[0.65] * 3,
+        ambient=[0.02] * 3,
+        attenuation=[1, 0, 100],
     )
     for name in TENDONS:
-        tendon = ET.SubElement(
-            root.find("tendon"), "spatial", name=f"tendon_{name}", width="0.00035"
-        )
+        tendon = spec.add_tendon(name=f"tendon_{name}", width=0.00035)
         for station in range(9):
-            ET.SubElement(tendon, "site", site=f"guide_{name}_{station}")
+            tendon.wrap_site(f"guide_{name}_{station}")
         # Negative gear converts positive actuator force to tendon shortening.
-        ET.SubElement(
-            actuators,
-            "motor",
+        actuator = spec.add_actuator(
             name=f"pull_{name}",
-            tendon=f"tendon_{name}",
-            gear="-1",
-            ctrlrange=f"0 {MAX_TENSION}",
+            target=f"tendon_{name}",
+            trntype=mj.mjtTrn.mjTRN_TENDON,
+            gear=[-1, 0, 0, 0, 0, 0],
+            ctrlrange=[0, MAX_TENSION],
         )
+        actuator.set_to_motor()
 
-    model = mj.MjModel.from_xml_string(
-        ET.tostring(root, encoding="unicode"), assets=virtual_assets
-    )
+    model = spec.compile()
     # Keep the imported material/texture: the shared palette detaches materials.
     airway_id = mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, "airway")
     material_id = model.geom_matid[airway_id] if airway_id >= 0 else -1
@@ -593,132 +509,29 @@ class BronchoscopeSim:
                     penetration = max(penetration, -float(contact.dist))
         return count, normal_force, penetration
 
-    def status(self, auto: bool) -> str:
-        depth = -float(self.data.joint("insertion").qpos[0]) * 1000
-        count, force, _ = self.wall_contact_stats()
-        return (
-            f"Tip camera | insertion {depth:.1f} / {-INSERTION_RANGE[0] * 1000:.0f} mm | "
-            f"wall: {count} contacts, {force:.3f} N | "
-            f"{'auto' if auto else 'manual'} | C: camera  V: inset  T: insert  P: pause  B: walls"
-        )
-
 
 def run_viewer(
     sim: BronchoscopeSim, auto: bool = False, show_collision: bool = False
 ) -> None:
+    """Use MuJoCo's actuator sliders and camera selector for manual control."""
     import mujoco.viewer
 
-    keys = SimpleQueue()
-    paused = False
-    inset = True
-    print(
-        "Up/Down: base height; Left/Right: base rotation; W/S: +/-X bend; A/D: +/-Y bend"
-    )
-    print(
-        "Space: release tendons; R: reset to manual; P: pause; T: toggle insertion; C: tip camera; V: camera inset."
-    )
-    with (
-        mj.Renderer(sim.model, height=CAMERA_HEIGHT, width=CAMERA_WIDTH) as renderer,
-        mujoco.viewer.launch_passive(
-            sim.model, sim.data, key_callback=keys.put
-        ) as viewer,
-    ):
+    print("Use the Actuation panel to move the base and pull the four tendons.")
+    print("Select tip_camera in the viewer camera menu to see the tip view.")
+    with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
         viewer.cam.azimuth = 105
         viewer.cam.elevation = -18
         viewer.cam.distance = 1.0
         viewer.cam.lookat[:] = [0, 0, 0.32]
-        viewer.opt.flexgroup[5] = True
         if sim.wall_id >= 0:
+            viewer.opt.flexgroup[5] = show_collision
             sim.model.flex_rgba[sim.wall_id, 3] = 0.35 if show_collision else 0.0
-        next_camera_frame = 0.0
         while viewer.is_running():
             start = time.monotonic()
             with viewer.lock():
-                while True:
-                    try:
-                        key = keys.get_nowait()
-                    except Empty:
-                        break
-                    if key == ord("P"):
-                        paused = not paused
-                    elif key == ord("T"):
-                        auto = not auto
-                        if auto:
-                            sim.begin_insertion()
-                    elif key == ord("C"):
-                        if viewer.cam.type == mj.mjtCamera.mjCAMERA_FIXED:
-                            viewer.cam.type = mj.mjtCamera.mjCAMERA_FREE
-                        else:
-                            viewer.cam.type = mj.mjtCamera.mjCAMERA_FIXED
-                            viewer.cam.fixedcamid = sim.camera_id
-                    elif key == ord("V"):
-                        inset = not inset
-                        if not inset:
-                            viewer.clear_images()
-                    elif key == ord("B") and sim.wall_id >= 0:
-                        alpha = sim.model.flex_rgba[sim.wall_id, 3]
-                        sim.model.flex_rgba[sim.wall_id, 3] = 0.0 if alpha else 0.35
-                    elif key == ord("R"):
-                        sim.reset()
-                        auto = False
-                    else:
-                        ctrl = sim.data.ctrl.copy()
-                        if key in (265, 264):  # GLFW up/down
-                            ctrl[0] += 0.005 if key == 265 else -0.005
-                        elif key in (263, 262):
-                            ctrl[1] += 0.1 if key == 263 else -0.1
-                        elif key in map(ord, "WSAD"):
-                            index = "WSAD".index(chr(key))
-                            ctrl[2 + (index ^ 1)] = 0
-                            ctrl[2 + index] += 0.05
-                        elif key == 32:
-                            ctrl[2:] = 0
-                        else:
-                            continue
-                        auto = False
-                        sim.command(ctrl[0], ctrl[1], ctrl[2:])
-                if not paused:
-                    if auto:
-                        sim.demo()
-                    sim.step(10)
-            if time.monotonic() >= next_camera_frame:
-                if inset:
-                    image = sim.camera_image(renderer)
-                    viewport = viewer.viewport
-                    # Fit the inset even when the user shrinks the window.
-                    factor = min(
-                        1.0,
-                        max(1, viewport.width - 24) / CAMERA_WIDTH,
-                        max(1, viewport.height - 24) / CAMERA_HEIGHT,
-                    )
-                    width, height = (
-                        max(1, int(CAMERA_WIDTH * factor)),
-                        max(1, int(CAMERA_HEIGHT * factor)),
-                    )
-                    if (width, height) != (CAMERA_WIDTH, CAMERA_HEIGHT):
-                        import cv2
-
-                        image = cv2.resize(image, (width, height))
-                    viewer.set_images(
-                        (
-                            mj.MjrRect(
-                                viewport.left + viewport.width - width - 12,
-                                viewport.bottom + 12,
-                                width,
-                                height,
-                            ),
-                            image,
-                        )
-                    )
-                viewer.set_texts(
-                    (
-                        mj.mjtFontScale.mjFONTSCALE_100,
-                        mj.mjtGridPos.mjGRID_TOPLEFT,
-                        sim.status(auto),
-                        "",
-                    )
-                )
-                next_camera_frame = time.monotonic() + 0.1
+                if auto:
+                    sim.demo()
+                sim.step(10)
             viewer.sync()
             time.sleep(max(0, 0.01 - (time.monotonic() - start)))
 
@@ -756,9 +569,6 @@ def main() -> None:
         help="opt in to the slow automatic insertion demo",
     )
     parser.add_argument(
-        "--manual", action="store_true", help="start in manual control (the default)"
-    )
-    parser.add_argument(
         "--camera-output",
         type=Path,
         help="save the final tip-camera PNG in headless mode",
@@ -766,8 +576,6 @@ def main() -> None:
     args = parser.parse_args()
     if not np.isfinite(args.duration) or args.duration <= 0:
         parser.error("--duration must be finite and positive")
-    if args.auto and args.manual:
-        parser.error("--auto and --manual are mutually exclusive")
     if args.camera_output and not args.headless:
         parser.error("--camera-output requires --headless")
     sim = BronchoscopeSim(
