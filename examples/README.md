@@ -39,14 +39,17 @@ uv run python examples/gelsight_demo.py
 MUJOCO_GL=egl uv run python examples/gelsight_demo.py --headless
 ```
 
-The translucent pad shows the virtual gel surface used by the sensor image.
-It is visual only: the ball physically contacts the rigid housing underneath,
-while the inset estimates indentation from camera depth. The housing and pad
-are hidden from the sensor camera while rendering. This is an optical
-approximation, not a calibrated soft-contact model; the image can show an
-indentation before the ball reaches the rigid housing. The simulated indentation
-retains the full depth visible to the sensor camera and does not model a rigid
-gel backing. The
+The ball contacts separate case and gel collision meshes derived from the
+supplied Mini mesh; the original mesh is retained for appearance. Set
+`GEL_SOLREF` and `GEL_SOLIMP` near the top of the example to tune the gel's
+contact softness. The gel has higher contact priority than the ball, so its
+parameters apply to their contact; the case has its own settings. The optical
+reference depth is aligned with the gel at the camera's centre ray.
+
+[MuJoCo uses convex hulls for mesh contacts](https://mujoco.readthedocs.io/en/stable/computation/index.html), and `solref` / `solimp`
+control compliant contact rather than deforming the gel mesh. The depth-based
+tactile image is an approximation, not a calibrated model of soft elastomer
+or optics. See the [collision mesh notes](assets/GS_MINI_MESHES.md). The
 background and lighting are based on the older GelSight model; the [GelSight
 calibration project](https://github.com/ubi-coro/gelsight-calibration/blob/master/calibration/README.md#calibration-data-collection)
 shows a marker-free ball contact for comparison. Regenerate the gallery preview with:

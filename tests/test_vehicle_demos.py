@@ -1,5 +1,6 @@
 """Exercise the vehicle dynamics and simplified fluid assumptions."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,19 +21,41 @@ def run(model, data, step, duration):
     assert np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()
 
 
-def test_quadrotor_takes_off_using_four_site_thrusts():
+def test_skydio_takes_off_and_tracks_a_full_circle():
     model = quad.build_model()
     data = quad.reset(model)
-    assert model.nu == 8  # Four force actuators and four propeller motors.
-    for i in range(4):
-        actuator = model.actuator(f"thrust_{i}").id
-        assert model.actuator_trntype[actuator] == mj.mjtTrn.mjTRN_SITE
+    assert model.nu == 4
+    assert model.body("drone").mass[0] == pytest.approx(1.325)
+    np.testing.assert_allclose(
+        model.body("drone").inertia, [0.06071129, 0.03646840, 0.02541170], rtol=1e-6
+    )
+    for i, ((x, y), z) in enumerate(zip(quad.ROTOR_POS, quad.ROTOR_HEIGHT)):
+        actuator = model.actuator(f"thrust_{i}")
+        assert actuator.trntype[0] == mj.mjtTrn.mjTRN_SITE
+        np.testing.assert_allclose(model.site(f"thrust_{i}").pos, [x, y, z])
+        assert actuator.gear[5] == pytest.approx(quad.SPIN[i] * quad.YAW_COEF)
+        np.testing.assert_allclose(actuator.ctrlrange, [0, quad.MAX_THRUST])
     initial_z = data.body("drone").xpos[2]
     run(model, data, quad.step, 8)
-    position = data.body("drone").xpos.copy()
-    assert position[2] > initial_z + 0.6
-    assert np.linalg.norm(position - quad.target(data.time)) < 0.4
-    assert all(0 <= data.actuator(f"thrust_{i}").ctrl[0] <= 5 for i in range(4))
+    assert data.body("drone").xpos[2] > initial_z + 0.6
+    assert np.linalg.norm(data.body("drone").xpos - quad.target(data.time)) < 0.15
+    run(model, data, quad.step, 20)
+    assert np.linalg.norm(data.body("drone").xpos - quad.target(data.time)) < 0.15
+    assert all(
+        0 <= data.actuator(f"thrust_{i}").ctrl[0] <= quad.MAX_THRUST for i in range(4)
+    )
+    assert np.isfinite(data.sensor("body_gyro").data).all()
+    assert np.isfinite(data.sensor("body_acceleration").data).all()
+    assert np.linalg.norm(data.sensor("body_quaternion").data) == pytest.approx(1)
+
+
+def test_drone_target_velocity_matches_trajectory():
+    dt = 1e-5
+    for t in (0.5, 1.5, 2.5, 4.0, 7.0):
+        numerical_velocity = (quad.target(t + dt) - quad.target(t - dt)) / (2 * dt)
+        np.testing.assert_allclose(
+            quad.target_velocity(t), numerical_velocity, atol=1e-8
+        )
 
 
 def test_rov_neutral_buoyancy_drag_and_cruise():
@@ -52,6 +75,48 @@ def test_rov_neutral_buoyancy_drag_and_cruise():
     position = data.body("rov").xpos.copy()
     assert position[0] > initial[0] + 0.6
     assert np.linalg.norm(position - rov.target(data.time)) < 0.4
+
+
+def test_rov_cameras_lights_and_altimeter_follow_vehicle():
+    model = rov.build_model()
+    data = rov.reset(model)
+    rov_id = model.body("rov").id
+    front = model.camera("front_camera").id
+    down = model.camera("down_camera").id
+    assert model.cam_bodyid[front] == model.cam_bodyid[down] == rov_id
+    front_direction = -data.cam_xmat[front].reshape(3, 3)[:, 2]
+    down_direction = -data.cam_xmat[down].reshape(3, 3)[:, 2]
+    np.testing.assert_allclose(front_direction, [0.981, 0, -0.196], atol=0.002)
+    np.testing.assert_allclose(down_direction, [0, 0, -1], atol=1e-8)
+    altitude = float(data.sensor("altitude").data[0])
+    assert altitude == pytest.approx(0.585, abs=1e-5)
+    lamps = [model.light(f"headlight_{side}").id for side in (-1, 1)]
+    assert all(model.light_bodyid[i] == rov_id for i in lamps)
+    initial_lights = data.light_xpos[lamps].copy()
+    data.joint("rov_free").qpos[2] += 0.2
+    mj.mj_forward(model, data)
+    np.testing.assert_allclose(
+        data.light_xpos[lamps] - initial_lights, [[0, 0, 0.2]] * 2
+    )
+    assert data.sensor("altitude").data[0] == pytest.approx(altitude + 0.2, abs=1e-5)
+
+
+@pytest.mark.skipif(os.environ.get("MUJOCO_GL") != "egl", reason="requires EGL")
+def test_rov_front_camera_shows_headlight_illumination():
+    model = rov.build_model()
+    data = rov.reset(model)
+    with mj.Renderer(model, height=180, width=240) as renderer:
+        renderer.update_scene(data, camera="front_camera")
+        illuminated = renderer.render().copy()
+        for side in (-1, 1):
+            model.light_active[model.light(f"headlight_{side}").id] = 0
+        renderer.update_scene(data, camera="front_camera")
+        dark = renderer.render().copy()
+        renderer.update_scene(data, camera="down_camera")
+        downward = renderer.render().copy()
+    assert illuminated.shape == downward.shape == (180, 240, 3)
+    assert np.abs(illuminated.astype(float) - dark).mean() > 0.5
+    assert not np.array_equal(illuminated, downward)
 
 
 def test_boat_buoyancy_changes_with_immersion_and_rights_roll():

@@ -74,8 +74,8 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             model = module.build_model()
             data = mj.MjData(model)
             # Begin and end the loop at the same unpressed position.
-            data.joint("indenter").qpos[0] = -0.055
-            data.actuator("indent").ctrl[0] = -0.055
+            data.joint("indenter").qpos[0] = -0.067
+            data.actuator("indent").ctrl[0] = -0.067
         else:
             model, data = (
                 (sim.model, sim.data)
@@ -116,7 +116,7 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             elif name == "gelsight_demo":
                 progress = np.clip((data.time - 1.0) / 2.0, 0, 1)
                 release = np.clip((data.time - 4.0) / 1.5, 0, 1)
-                data.actuator("indent").ctrl[0] = -0.055 - 0.015 * progress * (
+                data.actuator("indent").ctrl[0] = -0.067 - 0.004 * progress * (
                     1 - release
                 )
                 mj.mj_step(model, data)
@@ -145,11 +145,17 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             if name == "bronchoscope"
             else None
         )
+        rov_camera = (
+            stack.enter_context(mj.Renderer(model, height=90, width=120))
+            if name == "underwater_rov"
+            else None
+        )
+        rov_options = mj.MjvOption() if rov_camera else None
+        if rov_options is not None:
+            rov_options.flags[mj.mjtVisFlag.mjVIS_RANGEFINDER] = 0
         tactile_sensor = None
         if name == "gelsight_demo":
-            from mjsim.sensors.gelsight_mini import GelSightMini
-
-            tactile_sensor = GelSightMini(model, data, cam_name="gelsight")
+            tactile_sensor = module.make_sensor(model, data)
             stack.callback(tactile_sensor.close)
         for frame in range(math.ceil(duration * fps)):
             target_time = frame / fps
@@ -163,15 +169,18 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 raise RuntimeError(f"{name}: non-finite simulation state")
             if any(warning.number for warning in data.warning):
                 raise RuntimeError(f"{name}: MuJoCo reported a runtime warning")
+            if (
+                tactile_sensor is not None
+                or rov_camera is not None
+                or name == "quadrotor_flight"
+            ):
+                # Render the current positions, including any onboard view.
+                mj.mj_forward(model, data)
             if name in EXAMPLES:
                 track_camera(name, model, data, camera)
             elif name in EXTRA_DURATIONS and hasattr(module, "update_camera"):
                 module.update_camera(model, data, camera)
-            if tactile_sensor is not None:
-                # mj_step advances qpos after computing derived positions. Refresh
-                # once so both views use the exact same simulation state.
-                mj.mj_forward(model, data)
-            renderer.update_scene(data, camera=camera)
+            renderer.update_scene(data, camera=camera, scene_option=rov_options)
             rendered = Image.fromarray(renderer.render())
             if tactile_sensor is not None:
                 image = module._without_visible_shell(
@@ -183,6 +192,17 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                     (226, 156, 353, 263), fill=(17, 18, 20), outline=(173, 176, 181)
                 )
                 draw.text((231, 159), "Tactile image", fill=(242, 242, 238))
+                rendered.paste(image, (230, 170))
+            if rov_camera is not None:
+                rov_camera.update_scene(
+                    data, camera="front_camera", scene_option=rov_options
+                )
+                image = Image.fromarray(rov_camera.render())
+                draw = ImageDraw.Draw(rendered)
+                draw.rectangle(
+                    (226, 156, 353, 263), fill=(17, 18, 20), outline=(173, 176, 181)
+                )
+                draw.text((231, 159), "Front camera", fill=(242, 242, 238))
                 rendered.paste(image, (230, 170))
             if name == "admittance_controller_gui":
                 mj.mj_forward(model, data)

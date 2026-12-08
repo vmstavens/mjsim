@@ -21,6 +21,7 @@ class GelSightMini(Camera):
         model: mj.MjModel,
         data: mj.MjData,
         cam_name: str = "gelsight_mini/gelsight_mini",
+        surface_depth: float = 0.03,
     ) -> None:
         """
         Constructor method for GelSightMini class.
@@ -31,11 +32,14 @@ class GelSightMini(Camera):
         - model (mj.MjModel): MuJoCo model instance.
         - data (mj.MjData): MuJoCo data instance.
         - cam_name (str): Name of the camera.
+        - surface_depth (float): Camera distance to the undeformed gel, in metres.
 
         Returns
         ------------
         - None.
         """
+        if not np.isfinite(surface_depth) or surface_depth <= 0.004:
+            raise ValueError("surface_depth must be finite and greater than 4 mm")
         self._cam_name = cam_name
         self._model = model
         self._data = data
@@ -66,10 +70,8 @@ class GelSightMini(Camera):
         )
 
         # constants from: https://github.com/danfergo/gelsight_simulation/tree/master
-        self._min_depth = (
-            0.026  # distance from the image sensor to the rigid glass outer surface
-        )
-        self._ELASTOMER_THICKNESS = 0.004  # m
+        self._ELASTOMER_THICKNESS = 0.004  # m, used for the optical shadow
+        self._min_depth = surface_depth - self._ELASTOMER_THICKNESS
         self._kernel_1_sigma = 7
         self._kernel_1_kernel_size = 21
         self._kernel_2_sigma = 9

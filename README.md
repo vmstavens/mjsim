@@ -64,8 +64,8 @@ controllers, motion planners, sensors, and reusable scene builders together in P
     <td width="33%"><a href="examples/outdoor_rover.py"><img src="examples/media/outdoor_rover.gif" alt="Outdoor rover drives through progressively rough terrain" width="100%"></a><br>Outdoor rover</td>
   </tr>
   <tr>
-    <td width="33%"><a href="examples/quadrotor_flight.py"><img src="examples/media/quadrotor_flight.gif" alt="Four-rotor drone takes off and flies a circular path" width="100%"></a><br>Quadrotor</td>
-    <td width="33%"><a href="examples/underwater_rov.py"><img src="examples/media/underwater_rov.gif" alt="Underwater remotely operated vehicle cruises over a seabed" width="100%"></a><br>Underwater ROV</td>
+    <td width="33%"><a href="examples/quadrotor_flight.py"><img src="examples/media/quadrotor_flight.gif" alt="Skydio X2 quadrotor takes off and flies over a forest clearing" width="100%"></a><br>Skydio X2 quadrotor</td>
+    <td width="33%"><a href="examples/underwater_rov.py"><img src="examples/media/underwater_rov.gif" alt="Underwater ROV with headlights, seaweed, and a live front camera view" width="100%"></a><br>Underwater ROV</td>
     <td width="33%"><a href="examples/adhesion_twist.py"><img src="examples/media/adhesion_twist.gif" alt="Adhesive cubes twisted apart" width="100%"></a><br>Adhesive twist</td>
   </tr>
   <tr>

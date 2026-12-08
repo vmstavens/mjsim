@@ -378,13 +378,47 @@ camera, and run until the viewer is closed. Use `--headless --duration 10` for
 a simulation-only run. They are illustrative models rather than calibrated
 vehicles.
 
-- **Quadrotor:** four body-mounted site actuators apply upward thrust and
-  reaction torque. A position and attitude controller mixes the rotor forces.
-  The separately animated blades do not calculate aerodynamic lift.
+- **Quadrotor:** a Skydio X2 model from MuJoCo Menagerie takes off from a
+  landing pad and follows a circular route over a forest clearing. Four
+  body-mounted site actuators apply thrust and reaction torque; a simple
+  position and attitude controller mixes them. The original textured model
+  depicts propeller blur, without independently simulated blades. The trees,
+  hills and rocks are visual scenery. Model source and license are in the
+  [MuJoCo Menagerie’s Skydio X2 model](https://github.com/google-deepmind/mujoco_menagerie/tree/main/skydio_x2),
+  provided by Skydio under the Apache 2.0 license. `robot_descriptions`
+  downloads and caches the model on the first run, which requires network access.
 - **Underwater ROV:** six ideal body-frame wrench inputs drive the vehicle
   through a uniform water-like medium with native MuJoCo drag. Gravity
   compensation approximates neutral buoyancy while fully submerged. The
   spinning propellers are visual; the example does not model propeller flow.
+  The blue backdrop, rocks and static seaweed suggest a deep-water setting;
+  the decorative rocks and seaweed are non-colliding. Two ROV-mounted
+  spotlights illuminate the scene. The gallery preview includes the front
+  camera view.
+
+Use `--camera front` or `--camera down` to start the viewer in an onboard
+camera, or select `front_camera` or `down_camera` using the viewer's camera
+menu. To render a camera from Python, start `PYTHONPATH=examples uv run python`
+from the repository root and run:
+
+```python
+import mujoco as mj
+from underwater_rov import build_model, reset, step
+
+model = build_model()
+data = reset(model)
+step(model, data)
+mj.mj_forward(model, data)  # refresh camera pose after stepping
+with mj.Renderer(model, height=240, width=320) as renderer:
+    renderer.update_scene(data, camera="front_camera")
+    rgb = renderer.render().copy()
+```
+
+The ideal downward `data.sensor("altitude").data[0]` rangefinder reports the
+distance in metres to the first surface below, including visible decorative
+objects; a miss is `-1`. The lights are spotlights, with no simulation of
+underwater light scattering or currents.
+
 Regenerate the README previews with:
 
 ```bash
