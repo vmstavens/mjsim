@@ -6,7 +6,7 @@ from pathlib import Path
 import mujoco as mj
 import numpy as np
 
-from .palette import apply_palette
+from .palette import OFF_WHITE, apply_palette
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,7 @@ class Example:
     min_version: tuple[int, int, int] = (4, 0, 0)
     keyframe: int | None = None
     track_body: str | None = None
+    reference_flexes: tuple[str, ...] = ()
 
 
 EXAMPLES = {
@@ -213,30 +214,37 @@ EXAMPLES.update(
             "plastic/paper.xml",
             "An inextensible shell retains creases.",
             "The elastic cloth unfolds after passing through a ring; the paper keeps its folds.",
+            distance=1.0,
+            reference_flexes=("cloth_napkin",),
             min_version=(4, 0, 0),
         ),
         "plastic_foil": Example(
             "plastic/foil.xml",
             "Thin sheets retain impact dents.",
             "Separate stretching and bending yield thresholds control permanent craters.",
+            reference_flexes=("steel",),
             min_version=(4, 0, 0),
         ),
         "plastic_clay": Example(
             "plastic/clay.xml",
             "A press stamps a volumetric clay block.",
             "Plastic strain retains the cross impression after the press lifts.",
+            distance=1.25,
             min_version=(4, 0, 0),
         ),
         "plastic_roller": Example(
             "plastic/roller.xml",
             "A cogged roller stamps interpolated flex slabs.",
             "Compare elastic rebound with plastic dents using trilinear cells.",
+            distance=0.8,
+            reference_flexes=("elastic_slab",),
             min_version=(4, 0, 0),
         ),
         "plastic_torsion": Example(
             "plastic/torsion.xml",
             "Twisted elastic and plastic bars release.",
             "The elastic bar untwists; the plastic bar keeps a permanent rotation.",
+            reference_flexes=("elastic_bar",),
             min_version=(4, 0, 0),
         ),
         "speculative_newton": Example(
@@ -288,7 +296,11 @@ def load_example(
     spec = mj.MjSpec.from_file(str(path))
     model = spec.compile()
     if not original_colors:
-        apply_palette(model, example.accents)
+        apply_palette(
+            model,
+            example.accents,
+            flex_colors={name: OFF_WHITE for name in example.reference_flexes},
+        )
         if name == "dominos":
             from .palette import FLAME
 

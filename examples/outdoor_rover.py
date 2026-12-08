@@ -20,6 +20,45 @@ LIDAR_RAYS = 180
 LIDAR_RANGE = 8.0
 TRACK_CENTER = np.array([-3.0, 3.0])
 TRACK_RADIUS = 3.0
+TERRAIN_HALF_SIZE = 12.0
+TERRAIN_RESOLUTION = 241
+SECTION_NAMES = ("Easy", "Moderate", "Rough")
+SECTION_COLORS = ([0.46, 0.38, 0.25, 1], [0.43, 0.32, 0.21, 1], [0.36, 0.24, 0.17, 1])
+SECTION_START = -np.pi / 2
+SECTION_LENGTH = 2 * np.pi / 3
+
+
+def track_section(x, y):
+    """Index of the current third of the track, starting at the rover."""
+    progress = (
+        np.arctan2(y - TRACK_CENTER[1], x - TRACK_CENTER[0]) - SECTION_START
+    ) % (2 * np.pi)
+    return min(int(progress / SECTION_LENGTH), 2)
+
+
+def terrain_profile(x, y):
+    """Low hills and three smoothly blended levels of track roughness."""
+    x, y = np.asarray(x), np.asarray(y)
+    dx, dy = x - TRACK_CENTER[0], y - TRACK_CENTER[1]
+    radius = np.hypot(dx, dy)
+    angle = np.arctan2(dy, dx)
+    progress = (angle - SECTION_START) % (2 * np.pi)
+
+    def smoothstep(value):
+        value = np.clip(value, 0, 1)
+        return value * value * (3 - 2 * value)
+
+    transition = 0.30  # radians on either side of each boundary
+    moderate = smoothstep((progress - SECTION_LENGTH + transition) / (2 * transition))
+    rough = smoothstep((progress - 2 * SECTION_LENGTH + transition) / (2 * transition))
+    finish = smoothstep((2 * np.pi - progress) / transition)
+    amplitude = 0.004 + (0.023 * moderate + 0.035 * rough) * finish
+    track_mask = np.exp(-(((radius - TRACK_RADIUS) / 0.95) ** 4))
+    ripples = 0.75 * np.sin(17 * angle + 3 * (radius - TRACK_RADIUS)) + 0.25 * np.cos(
+        11 * angle - 5 * (radius - TRACK_RADIUS)
+    )
+    hills = 0.025 * np.sin(0.75 * x + 0.4 * y) + 0.020 * np.cos(0.7 * y - 0.3 * x)
+    return hills + track_mask * amplitude * ripples
 
 
 def build_spec() -> mj.MjSpec:
@@ -52,13 +91,29 @@ def build_spec() -> mj.MjSpec:
     world.add_light(
         type=mj.mjtLightType.mjLIGHT_DIRECTIONAL, pos=[0, 0, 5], dir=[-0.3, -0.4, -1]
     )
+    coordinates = np.linspace(-TERRAIN_HALF_SIZE, TERRAIN_HALF_SIZE, TERRAIN_RESOLUTION)
+    grid_x, grid_y = np.meshgrid(coordinates, coordinates)
+    heights = terrain_profile(grid_x, grid_y)
+    minimum = float(heights.min())
+    height_range = float(heights.max() - minimum)
+
+    def ground_height(x, y):
+        return terrain_profile(x, y) - minimum
+
+    spec.add_hfield(
+        name="terrain",
+        size=[TERRAIN_HALF_SIZE, TERRAIN_HALF_SIZE, height_range, 0.1],
+        nrow=TERRAIN_RESOLUTION,
+        ncol=TERRAIN_RESOLUTION,
+        userdata=heights.ravel().tolist(),
+    )
     world.add_geom(
         name="ground",
-        type=mj.mjtGeom.mjGEOM_PLANE,
-        size=[12, 12, 0.1],
+        type=mj.mjtGeom.mjGEOM_HFIELD,
+        hfieldname="terrain",
         material="grass",
     )
-    rover = world.add_body(name="rover", pos=[-3, 0, 0.23])
+    rover = world.add_body(name="rover", pos=[-3, 0, 0.23 + ground_height(-3, 0)])
     rover.add_freejoint(name="base")
     rover.add_geom(
         name="chassis",
@@ -115,42 +170,98 @@ def build_spec() -> mj.MjSpec:
         spec.add_sensor(
             name=name, type=sensor_type, objtype=mj.mjtObj.mjOBJ_SITE, objname="imu"
         )
-    # Closed annular mesh gives the dirt road a seamless surface. The plane
-    # supplies contact; the road is visual and excluded from lidar rays.
-    segments = 96
-    vertices: list[float] = []
-    for z in (0.001, 0.004):
-        for radius in (TRACK_RADIUS - 0.68, TRACK_RADIUS + 0.68):
+    # Three differently colored meshes follow the same physical height field.
+    # The tessellated road is visual only; all wheel contact uses the terrain.
+    segments, rings = 96, 19
+    stride = segments + 1
+    layer = rings * stride
+    for section, color in enumerate(SECTION_COLORS):
+        vertices: list[float] = []
+        for offset in (0.006, 0.012):
+            for radius in np.linspace(TRACK_RADIUS - 0.68, TRACK_RADIUS + 0.68, rings):
+                for i in range(stride):
+                    angle = SECTION_START + (section + i / segments) * SECTION_LENGTH
+                    x, y = TRACK_CENTER + radius * np.array(
+                        [np.cos(angle), np.sin(angle)]
+                    )
+                    vertices.extend((x, y, ground_height(x, y) + offset))
+        faces: list[int] = []
+        for ring in range(rings - 1):
             for i in range(segments):
-                angle = 2 * np.pi * i / segments
-                x, y = TRACK_CENTER + radius * np.array([np.cos(angle), np.sin(angle)])
-                vertices.extend((x, y, z))
-    faces: list[int] = []
-    for i in range(segments):
-        j = (i + 1) % segments
-        # Inner/outer rings on the bottom and top of the thin annulus.
-        a, b, c, d = i, j, segments + i, segments + j
-        e, f, g, h = (
-            2 * segments + i,
-            2 * segments + j,
-            3 * segments + i,
-            3 * segments + j,
+                a, b = ring * stride + i, ring * stride + i + 1
+                c, d = a + stride, b + stride
+                faces.extend(
+                    (
+                        a,
+                        d,
+                        c,
+                        a,
+                        b,
+                        d,
+                        a + layer,
+                        c + layer,
+                        d + layer,
+                        a + layer,
+                        d + layer,
+                        b + layer,
+                    )
+                )
+        for ring in (0, rings - 1):
+            for i in range(segments):
+                a, b = ring * stride + i, ring * stride + i + 1
+                if ring == 0:
+                    faces.extend((a, a + layer, b + layer, a, b + layer, b))
+                else:
+                    faces.extend((a, b, b + layer, a, b + layer, a + layer))
+        for ring in range(rings - 1):
+            for i in (0, segments):
+                a, b = ring * stride + i, (ring + 1) * stride + i
+                if i == 0:
+                    faces.extend((a, b, b + layer, a, b + layer, a + layer))
+                else:
+                    faces.extend((a, a + layer, b + layer, a, b + layer, b))
+        mesh_name = f"dirt_track_mesh_{section}"
+        spec.add_mesh(name=mesh_name, uservert=vertices, userface=faces)
+        world.add_geom(
+            name=f"dirt_track_{section}",
+            type=mj.mjtGeom.mjGEOM_MESH,
+            meshname=mesh_name,
+            rgba=color,
+            contype=0,
+            conaffinity=0,
+            group=2,
         )
-        faces.extend(
-            (a, d, c, a, b, d, e, g, h, e, h, f, a, e, f, a, f, b, c, d, h, c, h, g)
+
+    # Colored markers announce the start of each section, without blocking lidar.
+    for section, color in enumerate(
+        ((0.26, 0.75, 0.35, 1), (0.95, 0.69, 0.17, 1), (0.9, 0.26, 0.16, 1))
+    ):
+        angle = SECTION_START + section * SECTION_LENGTH
+        x, y = TRACK_CENTER + (TRACK_RADIUS + 0.83) * np.array(
+            [np.cos(angle), np.sin(angle)]
         )
-    spec.add_mesh(name="dirt_track_mesh", uservert=vertices, userface=faces)
-    world.add_geom(
-        name="dirt_track",
-        type=mj.mjtGeom.mjGEOM_MESH,
-        meshname="dirt_track_mesh",
-        rgba=[0.42, 0.31, 0.2, 1.0],
-        contype=0,
-        conaffinity=0,
-        group=2,
-    )
-    # Repeatable gravel, worn patches and low physical humps on the road.
-    # Raised humps protrude about 5-15 mm above the ground contact plane.
+        z = ground_height(x, y)
+        world.add_geom(
+            name=f"section_post_{section}",
+            type=mj.mjtGeom.mjGEOM_CAPSULE,
+            fromto=[x, y, z, x, y, z + 0.38],
+            size=[0.012, 0, 0],
+            rgba=[0.8, 0.8, 0.75, 1],
+            contype=0,
+            conaffinity=0,
+            group=2,
+        )
+        world.add_geom(
+            name=f"section_marker_{section}",
+            type=mj.mjtGeom.mjGEOM_SPHERE,
+            pos=[x, y, z + 0.38],
+            size=[0.045, 0, 0],
+            rgba=color,
+            contype=0,
+            conaffinity=0,
+            group=2,
+        )
+    # Repeatable visual gravel and worn patches on the uneven road.
     rng = np.random.default_rng(104)
     for i in range(160):
         angle = rng.uniform(0, 2 * np.pi)
@@ -161,7 +272,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"gravel_{i}",
             type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, 0.005],
+            pos=[x, y, ground_height(x, y) + 0.01],
             size=[length, width, 0.002],
             euler=[0.0, 0.0, angle],
             rgba=[shade, shade * 0.75, shade * 0.54, 1.0],
@@ -169,21 +280,6 @@ def build_spec() -> mj.MjSpec:
             conaffinity=0,
             group=2,
         )
-    for i in range(36):
-        angle = 2 * np.pi * (i + 0.5) / 36
-        radius = TRACK_RADIUS + rng.uniform(-0.4, 0.4)
-        x, y = TRACK_CENTER + radius * np.array([np.cos(angle), np.sin(angle)])
-        height = rng.uniform(0.005, 0.015)
-        world.add_geom(
-            name=f"road_bump_{i}",
-            type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, -0.01],
-            size=[rng.uniform(0.15, 0.3), rng.uniform(0.08, 0.16), height + 0.01],
-            euler=[0.0, 0.0, angle],
-            rgba=[0.39, 0.29, 0.19, 1.0],
-            group=0,
-        )
-
     # Short grass tufts, scattered stones and shrubs frame both verges.
     for i in range(900):
         angle = rng.uniform(0, 2 * np.pi)
@@ -199,10 +295,10 @@ def build_spec() -> mj.MjSpec:
             fromto=[
                 x,
                 y,
-                0.01,
+                ground_height(x, y) + 0.01,
                 x + rng.uniform(-0.035, 0.035),
                 y + rng.uniform(-0.035, 0.035),
-                height,
+                ground_height(x, y) + height,
             ],
             size=[rng.uniform(0.007, 0.014), 0, 0],
             rgba=color,
@@ -218,7 +314,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"verge_stone_{i}",
             type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, rock * 0.35],
+            pos=[x, y, ground_height(x, y) + rock * 0.35],
             size=[rock * 1.3, rock, rock * 0.55],
             rgba=[0.42, 0.41, 0.35, 1.0],
             contype=0,
@@ -233,7 +329,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"shrub_{i}",
             type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, size * 0.65],
+            pos=[x, y, ground_height(x, y) + size * 0.65],
             size=[size * 1.25, size, size * 0.75],
             rgba=[0.18, 0.34, 0.12, 1.0],
             contype=0,
@@ -252,7 +348,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"forest_trunk_{i}",
             type=mj.mjtGeom.mjGEOM_CYLINDER,
-            pos=[x, y, height * 0.36],
+            pos=[x, y, ground_height(x, y) + height * 0.36],
             size=[trunk_radius, height * 0.36, 0],
             rgba=[0.29, 0.2, 0.12, 1.0],
         )
@@ -263,7 +359,7 @@ def build_spec() -> mj.MjSpec:
         for j in range(4):
             theta = 2 * np.pi * j / 4 + rng.uniform(-0.25, 0.25)
             offset = crown * (0.28 if j < 3 else 0.05)
-            z = height * (0.72 + 0.10 * (j % 2))
+            z = ground_height(x, y) + height * (0.72 + 0.10 * (j % 2))
             world.add_geom(
                 name=f"forest_crown_{i}_{j}",
                 type=mj.mjtGeom.mjGEOM_ELLIPSOID,
@@ -284,7 +380,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"verge_mound_{i}",
             type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, -0.025],
+            pos=[x, y, ground_height(x, y) - 0.025],
             size=[length, length * 0.7, rng.uniform(0.06, 0.12)],
             rgba=[0.25, 0.34, 0.16, 1.0],
             contype=0,
@@ -300,7 +396,14 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"fallen_branch_{i}",
             type=mj.mjtGeom.mjGEOM_CAPSULE,
-            fromto=[x - dx, y - dy, 0.06, x + dx, y + dy, 0.07],
+            fromto=[
+                x - dx,
+                y - dy,
+                ground_height(x - dx, y - dy) + 0.06,
+                x + dx,
+                y + dy,
+                ground_height(x + dx, y + dy) + 0.07,
+            ],
             size=[0.045, 0, 0],
             rgba=[0.3, 0.21, 0.13, 1.0],
             contype=0,
@@ -318,7 +421,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"flower_{i}",
             type=mj.mjtGeom.mjGEOM_SPHERE,
-            pos=[x, y, height],
+            pos=[x, y, ground_height(x, y) + height],
             size=[0.018, 0, 0],
             rgba=color,
             contype=0,
@@ -340,14 +443,14 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"trunk_{i}",
             type=mj.mjtGeom.mjGEOM_CYLINDER,
-            pos=[x, y, tree_height / 2],
+            pos=[x, y, ground_height(x, y) + tree_height / 2],
             size=[0.16, tree_height / 2, 0],
             rgba=[0.35, 0.22, 0.12, 1.0],
         )
         world.add_geom(
             name=f"foliage_{i}",
             type=mj.mjtGeom.mjGEOM_SPHERE,
-            pos=[x, y, tree_height],
+            pos=[x, y, ground_height(x, y) + tree_height],
             size=[0.65, 0, 0],
             rgba=[0.16, 0.34, 0.13, 1.0],
             contype=0,
@@ -360,7 +463,7 @@ def build_spec() -> mj.MjSpec:
         world.add_geom(
             name=f"rock_{i}",
             type=mj.mjtGeom.mjGEOM_ELLIPSOID,
-            pos=[x, y, r * 0.6],
+            pos=[x, y, ground_height(x, y) + r * 0.6],
             size=[r * 1.3, r, r * 0.6],
             rgba=[0.45, 0.43, 0.38, 1.0],
         )
@@ -503,7 +606,7 @@ def follow_track(sim):
     desired = np.arctan2(target[1] - position[1], target[0] - position[0])
     error = np.arctan2(np.sin(desired - heading), np.cos(desired - heading))
     turn = np.clip(7.0 * error + 1.5, -5.0, 5.0)
-    sim.command(3.0 - turn, 3.0 + turn)
+    sim.command(3.2 - turn, 3.2 + turn)
 
 
 def lidar_image(angles, ranges, size=240):
@@ -591,8 +694,10 @@ def main():
             steps -= n
         s = sim.read_sensors()
         hits = s["lidar_ranges"][np.isfinite(s["lidar_ranges"])]
+        section = SECTION_NAMES[track_section(*s["position"][:2])]
         print(
-            f"time={s['time']:.2f}s position={s['position'].round(3)} m lidar_hits={len(hits)}/{LIDAR_RAYS}"
+            f"time={s['time']:.2f}s position={s['position'].round(3)} m "
+            f"section={section} lidar_hits={len(hits)}/{LIDAR_RAYS}"
         )
         return
     # Locally generated MuJoCo stubs omit the Python viewer module.
@@ -623,11 +728,16 @@ def main():
             if s is not None:
                 hits = s["lidar_ranges"][np.isfinite(s["lidar_ranges"])]
                 distance = f"{hits.min():.2f} m" if len(hits) else "none"
+                section = SECTION_NAMES[track_section(*s["position"][:2])]
                 viewer.set_texts(
                     (
                         mj.mjtFontScale.mjFONTSCALE_100,
                         mj.mjtGridPos.mjGRID_TOPLEFT,
-                        f"t={s['time']:.1f} s  |  speed={s['velocity_body'][0]:.2f} m/s  |  nearest lidar={distance}\n{'Manual slider control' if args.manual else 'Following circular track'}",
+                        (
+                            f"t={s['time']:.1f} s  |  speed={s['velocity_body'][0]:.2f} m/s  |  nearest lidar={distance}\n"
+                            f"{'Manual slider control' if args.manual else 'Following circular track'}  |  Terrain: {section}\n"
+                            "Section markers: green easy  |  yellow moderate  |  red rough"
+                        ),
                         "",
                     )
                 )

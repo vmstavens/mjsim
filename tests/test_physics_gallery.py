@@ -31,9 +31,14 @@ def test_gallery_dynamics_and_palette(name, tmp_path, monkeypatch):
     original, original_data = load_example(name, original_colors=True)
     assert np.all(model.geom_matid == -1)
     if model.nflex:
-        np.testing.assert_allclose(
-            model.flex_rgba[:, :3], np.tile(FLAME[:3], (model.nflex, 1))
-        )
+        for i in range(model.nflex):
+            flex_name = mj.mj_id2name(model, mj.mjtObj.mjOBJ_FLEX, i) or ""
+            reference = any(
+                part in flex_name for part in EXAMPLES[name].reference_flexes
+            )
+            np.testing.assert_allclose(
+                model.flex_rgba[i, :3], (OFF_WHITE if reference else FLAME)[:3]
+            )
     np.testing.assert_array_equal(model.geom_size, original.geom_size)
     np.testing.assert_array_equal(model.body_mass, original.body_mass)
     np.testing.assert_array_equal(model.geom_friction, original.geom_friction)

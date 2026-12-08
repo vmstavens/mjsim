@@ -60,6 +60,12 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   </tr>
   <tr>
     <td><a href="examples/shadow_hand_tendon.py"><img src="examples/media/shadow_hand_tendon.gif" alt="Tendon-coupled Shadow Hand grasping a fixed ball" width="280" height="210"></a></td>
+    <td><a href="examples/surface_boat.py"><img src="examples/media/surface_boat.gif" alt="Twin-propeller boat navigating past buoys on waves" width="280" height="210"></a></td>
+    <td><a href="examples/outdoor_rover.py"><img src="examples/media/outdoor_rover.gif" alt="Outdoor rover drives through progressively rough terrain" width="280" height="210"></a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/quadrotor_flight.py"><img src="examples/media/quadrotor_flight.gif" alt="Four-rotor drone takes off and flies a circular path" width="280" height="210"></a></td>
+    <td><a href="examples/underwater_rov.py"><img src="examples/media/underwater_rov.gif" alt="Underwater remotely operated vehicle cruises over a seabed" width="280" height="210"></a></td>
   </tr>
 </table>
 

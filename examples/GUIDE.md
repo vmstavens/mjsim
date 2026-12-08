@@ -80,8 +80,8 @@ simulations; it compares each result to a scalar MuJoCo loop.
 | `speculative_chain` | Fast interlocking links retain contact |
 | `speculative_flipper` | Rotational collision sweeps at a 10 ms timestep |
 
-Use `--original-colors` to retain the upstream material distinctions for elastic
-and plastic comparisons. All entries accept `--headless --duration 2`. The clay
+Plastic comparisons use pale elastic references and orange deformable objects;
+use `--original-colors` for the upstream materials. All entries accept `--headless --duration 2`. The clay
 and shell examples have thousands of degrees of freedom and can run slower than
 real time. To compare conventional contacts, remove the speculative enable bit
 from a loaded model before stepping:
@@ -280,8 +280,105 @@ different left and right speeds turn the rover. For a non-graphical run, use
 and specific force, wheel encoder angles and velocities, world-frame ground-truth
 pose, and a planar 180-ray lidar scan. Angles are in radians; missing lidar hits
 are infinity and the maximum range is 8 m. `camera_image(renderer)` supplies RGB
-images from a caller-owned MuJoCo renderer. The road has shallow collidable
-bumps, with decorative gravel, dense grass, shrubs, flowers, fallen branches,
-and a tree line around the track. Tree trunks and larger rocks are collidable;
+images from a caller-owned MuJoCo renderer. A procedural MuJoCo height field
+provides a continuous contact surface with three sections of increasing
+roughness: easy, moderate, and rough. Starting at the rover and travelling in
+the automatic direction, green, yellow, and red markers indicate the sections;
+the viewer also reports the current section. The height field blends smoothly
+between them, including the return to easy at the start of the next lap. The
+dirt road and gravel are visual overlays; the difficulty comes from the
+physical terrain shape, not a change in friction. Grass, shrubs, flowers,
+fallen branches, and a tree line surround the track. Tree trunks and larger
+rocks are collidable;
 the small decorative stones and plants are visual only and excluded from lidar.
 The simulated sensors do not include noise or sensor timing.
+
+Regenerate the sped-up, one-lap README preview with:
+
+```bash
+MUJOCO_GL=egl uv run --with pillow python examples/render_rover_gif.py
+```
+
+## Surface boat
+
+Run `uv run python examples/surface_boat.py` to follow the boat around the
+buoys. Two site thrusters move the hull, and four sample points apply
+approximate buoyancy and righting forces based on immersion, with a simple
+drag law. A prescribed travelling wave changes both the sampled water height
+and the visual surface; it ramps in over three seconds. Use `--calm` to disable
+it. The wave is an approximation, without simulated fluid flow, wake, or two-way
+coupling between the boat and water.
+
+An ideal GPS at the antenna reports local position and speed over ground, while
+an ideal IMU reports attitude, angular rate and specific force. Heading is
+clockwise from north, with world +X east and +Y north. The viewer plots roll and
+pitch, and GPS antenna height relative to its calm starting height alongside
+the local prescribed wave height. Use `--no-overlay` to hide the instruments and
+plots, or `--headless --duration 10` for a simulation-only run. These are
+noise-free simulation measurements, not GPS latitude/longitude or a measurement
+of depth below the hull.
+
+## Feature previews
+
+These small, self-contained previews are candidates for the README gallery. They
+build their scenes with `MjSpec`. The viewer runs until closed; use
+`--duration 15` to stop after 15 simulated seconds, or `--headless` for an
+eight-second numerical smoke run.
+
+```bash
+uv run python examples/preview_rangefinder.py
+uv run python examples/preview_elastic_mechanism.py
+uv run python examples/preview_delays.py
+uv run python examples/preview_dc_motor.py
+```
+
+- **Rangefinder:** a camera senses an orbiting ball and a box. A viewer
+  inset shows the distance image and surface normals in world coordinates;
+  black pixels are misses. The sensor also reports world-space hit points
+  through `read_scan()`. The sensor casts 48 × 36 rays at 20 Hz.
+- **Elastic mechanism:** two driven cantilevers have different stiffnesses.
+  The orange beam is softer than the pale beam; both are attached to powered
+  hinges. The live plot shows each tip’s bending relative to its base.
+- **Delays:** the orange arm has 80 ms of position-sensor delay and 80 ms of
+  actuator delay; the pale arm has neither. Both follow the same alternating
+  target with the same controller. The live plot compares the target and
+  both arm angles. Velocity feedback is undelayed in both.
+- **DC motor:** the orange rotor uses a voltage-driven DC motor with inductance
+  and back EMF; the pale rotor gets constant torque equal to the DC motor's
+  stall torque. The drive reverses every 4 seconds. Live plots show both
+  speeds and the DC winding current; the overlay also reports torque.
+
+These preview scripts require MuJoCo 4.0 or later. The rangefinder overlay
+requires a desktop. A fisheye comparison needs MuJoCo 4.1 and a supporting
+renderer: in 4.1 the classic renderer ignores lens
+distortion and a rangefinder cannot be attached to a fisheye camera.
+
+See the [gallery candidates](GALLERY_CANDIDATES.md) for adhesive breakaway
+examples and animated previews of permanent-deformation models being considered
+for the README.
+
+
+## Flying and underwater vehicles
+
+```bash
+uv run python examples/quadrotor_flight.py
+uv run python examples/underwater_rov.py
+```
+
+Both start their automatic path immediately, follow the vehicle with the
+camera, and run until the viewer is closed. Use `--headless --duration 10` for
+a simulation-only run. They are illustrative models rather than calibrated
+vehicles.
+
+- **Quadrotor:** four body-mounted site actuators apply upward thrust and
+  reaction torque. A position and attitude controller mixes the rotor forces.
+  The separately animated blades do not calculate aerodynamic lift.
+- **Underwater ROV:** six ideal body-frame wrench inputs drive the vehicle
+  through a uniform water-like medium with native MuJoCo drag. Gravity
+  compensation approximates neutral buoyancy while fully submerged. The
+  spinning propellers are visual; the example does not model propeller flow.
+Regenerate the README previews with:
+
+```bash
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py quadrotor_flight underwater_rov surface_boat --duration 10 --fps 10
+```

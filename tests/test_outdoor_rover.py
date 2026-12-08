@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 
+import mujoco as mj
 import numpy as np
 import pytest
 
@@ -38,6 +39,79 @@ def test_lidar_detects_obstacle_at_known_distance():
     ranges = sim.lidar()
     forward = np.argmin(np.abs(sim.lidar_angles))
     assert ranges[forward] == pytest.approx(1.84, abs=0.03)
+
+
+def test_heightfield_is_uneven_and_supports_the_rover():
+    sim = rover.OutdoorRover()
+    ground_id = sim.model.geom("ground").id
+    assert sim.model.geom_type[ground_id] == mj.mjtGeom.mjGEOM_HFIELD
+
+    # Vertical rays sample the physical surface at several points on the road.
+    groups = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
+    heights = []
+    for angle in np.linspace(0, 2 * np.pi, 16, endpoint=False):
+        x, y = rover.TRACK_CENTER + rover.TRACK_RADIUS * np.array(
+            [np.cos(angle), np.sin(angle)]
+        )
+        hit = np.array([-1], dtype=np.int32)
+        distance = mj.mj_ray(
+            sim.model,
+            sim.data,
+            np.array([x, y, 0.8]),
+            np.array([0.0, 0.0, -1.0]),
+            groups,
+            True,
+            -1,
+            hit,
+        )
+        assert hit[0] == ground_id
+        heights.append(0.8 - distance)
+    assert np.ptp(heights) > 0.04
+
+    sim.step(500)
+    wheels = {sim.model.geom(f"{name}_wheel").id for name in rover.WHEELS}
+    assert any(
+        ground_id in (contact.geom1, contact.geom2)
+        and (contact.geom1 in wheels or contact.geom2 in wheels)
+        for contact in sim.data.contact
+    )
+
+
+def test_track_sections_increase_in_roughness_and_follow_physical_surface():
+    sim = rover.OutdoorRover()
+    ground_id = sim.model.geom("ground").id
+    ground_group = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
+    visual_group = np.array([0, 0, 1, 0, 0, 0], dtype=np.uint8)
+    roughness = []
+    for section in range(3):
+        heights = []
+        road_samples = 0
+        for progress in np.linspace(0.12, 0.88, 80):
+            angle = rover.SECTION_START + (section + progress) * rover.SECTION_LENGTH
+            x, y = rover.TRACK_CENTER + rover.TRACK_RADIUS * np.array(
+                [np.cos(angle), np.sin(angle)]
+            )
+            assert rover.track_section(x, y) == section
+            origin = np.array([x, y, 0.9])
+            direction = np.array([0.0, 0.0, -1.0])
+            hit = np.array([-1], dtype=np.int32)
+            ground_distance = mj.mj_ray(
+                sim.model, sim.data, origin, direction, ground_group, True, -1, hit
+            )
+            assert hit[0] == ground_id
+            heights.append(-ground_distance)
+            visual_distance = mj.mj_ray(
+                sim.model, sim.data, origin, direction, visual_group, True, -1, hit
+            )
+            name = sim.model.geom(int(hit[0])).name if hit[0] >= 0 else ""
+            if name == f"dirt_track_{section}":
+                # The decorative road should lie just above the contact surface.
+                assert 0.005 < ground_distance - visual_distance < 0.020
+                road_samples += 1
+        assert road_samples > 65
+        roughness.append(np.sqrt(np.mean(np.diff(heights) ** 2)))
+    assert roughness[1] > 2 * roughness[0]
+    assert roughness[2] > 2 * roughness[1]
 
 
 def test_track_controller_completes_a_lap():
