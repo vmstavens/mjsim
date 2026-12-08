@@ -1,4 +1,4 @@
-<h1><img src="examples/media/readme_banner.webp" alt="mjsim — animated wordmark featuring rover, boat, and robotic hand simulations" width="100%"></h1>
+<h1><img src="examples/media/readme_banner.webp" alt="mjsim — animated wordmark featuring gears, a soft gripper, and a breaking wall" width="100%"></h1>
 
 Build robotics and deformable-object simulations with MuJoCo. mjsim brings
 controllers, motion planners, sensors, and reusable scene builders together in Python.

@@ -168,7 +168,7 @@ bags. The preview is a 16-second rollout. The upstream model is bundled and
 
 ## README wordmark
 
-The animated WebP wordmark uses the rover, boat, and Shadow Hand GIFs. To regenerate
+The animated WebP wordmark uses the gears, soft gripper, and breaking wall GIFs. To regenerate
 it, install Pillow and the Inter Black font, then run:
 
 ```bash

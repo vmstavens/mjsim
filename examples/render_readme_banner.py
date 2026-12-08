@@ -24,7 +24,7 @@ MEDIA = Path(__file__).resolve().parent / "media"
 SIZE = (1240, 250)
 FRAMES = 60
 FPS = 10
-SOURCES = ("outdoor_rover.gif", "surface_boat.gif", "shadow_hand_tendon.gif")
+SOURCES = ("gears.gif", "soft_gripper.gif", "fracture_adhesion.gif")
 
 
 def main() -> None:
@@ -70,15 +70,14 @@ def main() -> None:
                 frame, (panel_width, SIZE[1]), method=Image.Resampling.LANCZOS
             )
             footage.paste(panel, (x + column * panel_width, 0))
-        banner = Image.new("RGB", SIZE, (17, 18, 22))
-        banner.paste((255, 135, 76), (0, 0, *SIZE), outline)
-        banner.paste(footage, (0, 0), mask)
-        draw = ImageDraw.Draw(banner)
-        draw.line((x, 234, SIZE[0] - x, 234), fill=(71, 66, 63), width=2)
-        point = int(
-            x + (SIZE[0] - 2 * x) * (1 - math.cos(index * 2 * math.pi / FRAMES)) / 2
-        )
-        draw.ellipse((point - 3, 231, point + 3, 237), fill=(255, 135, 76))
+        # Keep the area outside the lettering transparent on light and dark pages.
+        banner = Image.new("RGBA", SIZE, (255, 135, 76, 0))
+        border = Image.new("RGBA", SIZE, (255, 135, 76, 0))
+        border.putalpha(outline)
+        banner.alpha_composite(border)
+        letters = footage.convert("RGBA")
+        letters.putalpha(mask)
+        banner.alpha_composite(letters)
         frames.append(banner)
 
     # WebP keeps full-color frames and avoids GIF palette banding.
