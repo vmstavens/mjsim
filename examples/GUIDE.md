@@ -166,6 +166,15 @@ bags. The preview is a 16-second rollout. The upstream model is bundled and
 [attributed here](physics/models/UPSTREAM.md).
 
 
+## README wordmark
+
+The animated wordmark uses the rover, boat, and Shadow Hand GIFs. To regenerate
+it, install Pillow and the Inter Black font, then run:
+
+```bash
+uv run --with pillow python examples/render_readme_banner.py --font /path/to/Inter-Black.otf
+```
+
 ## Existing animated examples
 
 The cloth and sealing previews run for three seconds, stirring for seven, and the
@@ -353,9 +362,15 @@ requires a desktop. A fisheye comparison needs MuJoCo 4.1 and a supporting
 renderer: in 4.1 the classic renderer ignores lens
 distortion and a rangefinder cannot be attached to a fisheye camera.
 
-See the [gallery candidates](GALLERY_CANDIDATES.md) for adhesive breakaway
-examples and animated previews of permanent-deformation models being considered
-for the README.
+The README compares 1D plastic wire (joint and tendon springs), 2D paper, and
+3D clay. Regenerate the wire preview with:
+
+```bash
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py plastic_wire --duration 6 --fps 10
+```
+
+See the [gallery candidates](GALLERY_CANDIDATES.md) for details and regeneration
+commands for the other adhesive breakaway and permanent-deformation previews.
 
 
 ## Flying and underwater vehicles

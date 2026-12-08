@@ -1,4 +1,4 @@
-# mjsim
+<h1><img src="examples/media/readme_banner.gif" alt="mjsim — animated wordmark featuring rover, boat, and robotic hand simulations" width="100%"></h1>
 
 Build robotics and deformable-object simulations with MuJoCo. mjsim brings
 controllers, motion planners, sensors, and reusable scene builders together in Python.
@@ -12,60 +12,142 @@ controllers, motion planners, sensors, and reusable scene builders together in P
 
 ## Examples
 
-<table>
+<table width="100%">
   <tr>
-    <td><a href="examples/physics/models/extended/sleep/dominos.xml"><img src="examples/media/dominos.gif" alt="dominos" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/replicate/newton_cradle.xml"><img src="examples/media/newton_cradle.gif" alt="newton_cradle" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/car/car.xml"><img src="examples/media/car.gif" alt="car" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/sleep/dominos.xml"><img src="examples/media/dominos.gif" alt="dominos" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/replicate/newton_cradle.xml"><img src="examples/media/newton_cradle.gif" alt="newton_cradle" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/car/car.xml"><img src="examples/media/car.gif" alt="car" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/physics/models/extended/plugin/sdf/gear.xml"><img src="examples/media/gears.gif" alt="gears" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/plugin/sdf/nutbolt.xml"><img src="examples/media/nut_bolt.gif" alt="nut_bolt" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/cube/cube_3x3x3.xml"><img src="examples/media/twisty_cube.gif" alt="twisty_cube" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/plugin/sdf/gear.xml"><img src="examples/media/gears.gif" alt="gears" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/plugin/sdf/nutbolt.xml"><img src="examples/media/nut_bolt.gif" alt="nut_bolt" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/cube/cube_3x3x3.xml"><img src="examples/media/twisty_cube.gif" alt="twisty_cube" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/physics/models/extended/flex/flag.xml"><img src="examples/media/flag.gif" alt="flag" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/flex/trampoline.xml"><img src="examples/media/trampoline.gif" alt="trampoline" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/hammock/hammock.xml"><img src="examples/media/hammock.gif" alt="hammock" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/flag.xml"><img src="examples/media/flag.gif" alt="flag" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/trampoline.xml"><img src="examples/media/trampoline.gif" alt="trampoline" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/hammock/hammock.xml"><img src="examples/media/hammock.gif" alt="hammock" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/physics/models/extended/flex/basket.xml"><img src="examples/media/basket.gif" alt="basket" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/flex/jelly.xml"><img src="examples/media/jelly.gif" alt="jelly" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/flex/gripper_trilinear.xml"><img src="examples/media/soft_gripper.gif" alt="soft_gripper" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/basket.xml"><img src="examples/media/basket.gif" alt="basket" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/flex/jelly.xml"><img src="examples/media/jelly.gif" alt="jelly" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/gripper_trilinear.xml"><img src="examples/media/soft_gripper.gif" alt="soft_gripper" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/physics/models/extended/flex/pulley.xml"><img src="examples/media/pulley.gif" alt="pulley" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/flex/coil.xml"><img src="examples/media/coil.gif" alt="coil" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/tendon_arm/arm26.xml"><img src="examples/media/muscle_arm.gif" alt="muscle_arm" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/pulley.xml"><img src="examples/media/pulley.gif" alt="pulley" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/flex/coil.xml"><img src="examples/media/coil.gif" alt="coil" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/tendon_arm/arm26.xml"><img src="examples/media/muscle_arm.gif" alt="muscle_arm" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/physics/models/balloons/balloons.xml"><img src="examples/media/balloons.gif" alt="balloons" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/adhesion/active_adhesion.xml"><img src="examples/media/adhesion.gif" alt="adhesion" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/extended/surfacevel/treadmill.xml"><img src="examples/media/treadmill.gif" alt="treadmill" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/physics/models/balloons/balloons.xml"><img src="examples/media/balloons.gif" alt="balloons" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/adhesion/active_adhesion.xml"><img src="examples/media/adhesion.gif" alt="adhesion" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/extended/surfacevel/treadmill.xml"><img src="examples/media/treadmill.gif" alt="treadmill" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/conveyor_belt.py"><img src="examples/media/conveyor_belt.gif" alt="conveyor_belt" width="280" height="210"></a></td>
-    <td><a href="examples/particle_container.py"><img src="examples/media/particle_container.gif" alt="particle_container" width="280" height="210"></a></td>
-    <td><a href="examples/mj_xml.py"><img src="examples/media/mj_xml.gif" alt="mj_xml" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/conveyor_belt.py"><img src="examples/media/conveyor_belt.gif" alt="conveyor_belt" width="100%"></a></td>
+    <td width="33%"><a href="examples/particle_container.py"><img src="examples/media/particle_container.gif" alt="particle_container" width="100%"></a></td>
+    <td width="33%"><a href="examples/mj_xml.py"><img src="examples/media/mj_xml.gif" alt="mj_xml" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/mocap_gripper_control.py"><img src="examples/media/mocap_gripper_control.gif" alt="mocap_gripper_control" width="280" height="210"></a></td>
-    <td><a href="examples/velux_sealing.py"><img src="examples/media/velux_sealing.gif" alt="velux_sealing" width="280" height="210"></a></td>
-    <td><a href="examples/physics/models/slider_crank/slider_crank.xml"><img src="examples/media/slider_crank.gif" alt="slider_crank" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/mocap_gripper_control.py"><img src="examples/media/mocap_gripper_control.gif" alt="mocap_gripper_control" width="100%"></a></td>
+    <td width="33%"><a href="examples/velux_sealing.py"><img src="examples/media/velux_sealing.gif" alt="velux_sealing" width="100%"></a></td>
+    <td width="33%"><a href="examples/physics/models/slider_crank/slider_crank.xml"><img src="examples/media/slider_crank.gif" alt="slider_crank" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tip-camera view" width="280" height="210"></a></td>
-    <td><a href="examples/snap_fit.py"><img src="examples/media/snap_fit.gif" alt="Snap fit opening with a force-sensing finger" width="280" height="210"></a></td>
-    <td><a href="examples/tendon_snake.py"><img src="examples/media/tendon_snake.gif" alt="Tendon-driven snake with contact force and tension graphs" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tip-camera view" width="100%"></a></td>
+    <td width="33%"><a href="examples/snap_fit.py"><img src="examples/media/snap_fit.gif" alt="Snap fit opening with a force-sensing finger" width="100%"></a></td>
+    <td width="33%"><a href="examples/tendon_snake.py"><img src="examples/media/tendon_snake.gif" alt="Tendon-driven snake with contact force and tension graphs" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/shadow_hand_tendon.py"><img src="examples/media/shadow_hand_tendon.gif" alt="Tendon-coupled Shadow Hand grasping a fixed ball" width="280" height="210"></a></td>
-    <td><a href="examples/surface_boat.py"><img src="examples/media/surface_boat.gif" alt="Twin-propeller boat navigating past buoys on waves" width="280" height="210"></a></td>
-    <td><a href="examples/outdoor_rover.py"><img src="examples/media/outdoor_rover.gif" alt="Outdoor rover drives through progressively rough terrain" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/shadow_hand_tendon.py"><img src="examples/media/shadow_hand_tendon.gif" alt="Tendon-coupled Shadow Hand grasping a fixed ball" width="100%"></a></td>
+    <td width="33%"><a href="examples/surface_boat.py"><img src="examples/media/surface_boat.gif" alt="Twin-propeller boat navigating past buoys on waves" width="100%"></a></td>
+    <td width="33%"><a href="examples/outdoor_rover.py"><img src="examples/media/outdoor_rover.gif" alt="Outdoor rover drives through progressively rough terrain" width="100%"></a></td>
   </tr>
   <tr>
-    <td><a href="examples/quadrotor_flight.py"><img src="examples/media/quadrotor_flight.gif" alt="Four-rotor drone takes off and flies a circular path" width="280" height="210"></a></td>
-    <td><a href="examples/underwater_rov.py"><img src="examples/media/underwater_rov.gif" alt="Underwater remotely operated vehicle cruises over a seabed" width="280" height="210"></a></td>
+    <td width="33%"><a href="examples/quadrotor_flight.py"><img src="examples/media/quadrotor_flight.gif" alt="Four-rotor drone takes off and flies a circular path" width="100%"></a></td>
+    <td width="33%"><a href="examples/underwater_rov.py"><img src="examples/media/underwater_rov.gif" alt="Underwater remotely operated vehicle cruises over a seabed" width="100%"></a></td>
+    <td width="33%"><a href="examples/adhesion_twist.py"><img src="examples/media/adhesion_twist.gif" alt="Adhesive cubes twisted apart" width="100%"></a></td>
+  </tr>
+  <tr>
+    <td width="33%"><a href="examples/physics/models/plastic/wire.xml"><img src="examples/media/plastic_wire.gif" alt="One-dimensional wires retain bends under falling loads" width="100%"></a><br>1D: plastic wire</td>
+    <td width="33%"><a href="examples/physics/models/plastic/paper.xml"><img src="examples/media/plastic_paper.gif" alt="Two-dimensional paper and cloth pulled through rings" width="100%"></a><br>2D: plastic paper</td>
+    <td width="33%"><a href="examples/physics/models/plastic/clay.xml"><img src="examples/media/plastic_clay.gif" alt="Three-dimensional clay stamped by a press" width="100%"></a><br>3D: plastic clay</td>
+  </tr>
+  <tr>
+    <td width="33%"><a href="examples/physics/models/plastic/roller.xml"><img src="examples/media/plastic_roller.gif" alt="Roller stamps a plastic slab" width="100%"></a></td>
+    <td width="33%"><a href="examples/fracture_adhesion.py"><img src="examples/media/fracture_adhesion.gif" alt="Wrecking ball breaks through a wall" width="100%"></a></td>
+    <td width="33%"><a href="examples/breakable_bonds.py"><img src="examples/media/breakable_bonds.gif" alt="Ball breaks a beam joined by welds" width="100%"></a></td>
+  </tr>
+  <tr><th colspan="3">More simulations (no GIF preview yet)</th></tr>
+  <tr>
+    <td><a href="examples/physics/models/plastic/foil.xml">Plastic foil</a></td>
+    <td><a href="examples/physics/models/plastic/torsion.xml">Plastic torsion</a></td>
+    <td></td>
+  </tr>
+  <tr>
+    <td><a href="examples/physics/models/speculative/newton.xml">Speculative Newton cradle</a></td>
+    <td><a href="examples/physics/models/speculative/chain.xml">Speculative chain</a></td>
+    <td><a href="examples/physics/models/speculative/flipper.xml">Speculative flipper</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/admittance_controller_gui.py">Admittance controller</a></td>
+    <td><a href="examples/admittance_controller.py">Admittance viewer</a></td>
+    <td><a href="examples/batch_simulation.py">Batch simulation</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/camera_capture.py">Camera capture</a></td>
+    <td><a href="examples/cartesian_planning.py">Cartesian planning</a></td>
+    <td><a href="examples/dlo-insert.py">Cable insertion</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/dlo_knot.py">Cable knot</a></td>
+    <td><a href="examples/dlo_tie_overhand.py">Overhand knot</a></td>
+    <td><a href="examples/earth_digger.py">Earth digger</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/forearm_indentation.py">Forearm indentation</a></td>
+    <td><a href="examples/gelsight_demo.py">GelSight</a></td>
+    <td><a href="examples/heterogeneous_cube.py">Heterogeneous cube</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/heterogeneous_cylinder.py">Heterogeneous cylinder</a></td>
+    <td><a href="examples/mj_tendon_finger.py">Bunny press</a></td>
+    <td><a href="examples/mk_flex.py">Flex models</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/mocap_rod_wall_force_plot.py">Rod wall force</a></td>
+    <td><a href="examples/mocap_sensor.py">Mocap sensor</a></td>
+    <td><a href="examples/mocap_sensor_api.py">Load cell API</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/mocap_sensor_dlo.py">Cable load cell</a></td>
+    <td><a href="examples/modelling.py">Robot and deformables</a></td>
+    <td><a href="examples/preview_dc_motor.py">DC motor</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/preview_delays.py">Sensor and actuator delays</a></td>
+    <td><a href="examples/preview_elastic_mechanism.py">Elastic mechanism</a></td>
+    <td><a href="examples/preview_rangefinder.py">Rangefinder</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/robot.py">Robot wrapper</a></td>
+    <td><a href="examples/robotis_hand_ik.py">Robotis hand IK</a></td>
+    <td><a href="examples/robotis_hand_jar.py">Robotis hand jar</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/rod_twist.py">Rod twist</a></td>
+    <td><a href="examples/shadow_hand_ik.py">Shadow Hand IK</a></td>
+    <td><a href="examples/shadow_hand_jar.py">Shadow Hand jar</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/shadow_hand_tactile.py">Shadow Hand tactile</a></td>
+    <td><a href="examples/sim.py">UR5e scene</a></td>
+    <td><a href="examples/ur10e_dmp_cartesian.py">UR10e DMP</a></td>
+  </tr>
+  <tr>
+    <td><a href="examples/ur5e_control.py">UR tool sensor</a></td>
+    <td><a href="examples/viser.py">G1 browser viewer</a></td>
+    <td></td>
   </tr>
 </table>
 
