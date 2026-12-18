@@ -15,6 +15,7 @@ from pathlib import Path
 import mujoco as mj
 import numpy as np
 from physics.catalog import (
+    CONNECTOR_CLOSEUP,
     EXAMPLES,
     configure_camera,
     drive,
@@ -36,6 +37,9 @@ EXTRA_DURATIONS = {
     "conveyor_belt": 16,
     "mj_xml": 3,
     "particle_container": 7,
+    "liquid_2d": 6,
+    "granular_islands": 5,
+    "granular_tumbler": 7,
     "velux_sealing": 3,
     "mocap_gripper_control": 14,
 }
@@ -110,6 +114,11 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 module.step(model, data)
             elif name == "bronchoscope":
                 sim.demo()
+                # Steer gently after entering the airway, while keeping the
+                # same slow insertion used by the interactive demo.
+                data.actuator("pull_xp").ctrl[0] = 0.1 * np.clip(
+                    (data.time - 15) / 5, 0, 1
+                )
                 sim.step(10)
             elif name == "mj_xml":
                 mj.mj_step(model, data)
@@ -125,6 +134,12 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 sim.update_pusher_control()
                 sim.step_admittance_controller()
                 mj.mj_step(model, data)
+            elif name == "liquid_2d":
+                # Move the paddle after the initial dam break.
+                data.actuator("paddle_position").ctrl[0] = -0.07 * np.sin(
+                    np.pi * np.clip((data.time - 1.5) / 4, 0, 1)
+                )
+                sim.step()
             else:
                 sim.step()
     else:
@@ -140,6 +155,18 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
     admittance_history = []
     with ExitStack() as stack:
         renderer = stack.enter_context(mj.Renderer(model, height=270, width=360))
+        connector_renderer = (
+            stack.enter_context(mj.Renderer(model, height=90, width=120))
+            if name in CONNECTOR_CLOSEUP
+            else None
+        )
+        if connector_renderer:
+            close_camera = mj.MjvCamera()
+            lookat, distance, azimuth, elevation = CONNECTOR_CLOSEUP[name]
+            close_camera.lookat[:] = lookat
+            close_camera.distance = distance
+            close_camera.azimuth = azimuth
+            close_camera.elevation = elevation
         tip_renderer = (
             stack.enter_context(mj.Renderer(model, height=90, width=120))
             if name == "bronchoscope"
@@ -150,9 +177,13 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             if name == "underwater_rov"
             else None
         )
-        rov_options = mj.MjvOption() if rov_camera else None
-        if rov_options is not None:
-            rov_options.flags[mj.mjtVisFlag.mjVIS_RANGEFINDER] = 0
+        scene_options = (
+            mj.MjvOption() if rov_camera or name == "granular_islands" else None
+        )
+        if rov_camera:
+            scene_options.flags[mj.mjtVisFlag.mjVIS_RANGEFINDER] = 0
+        if name == "granular_islands":
+            scene_options.flags[mj.mjtVisFlag.mjVIS_ISLAND] = 1
         tactile_sensor = None
         if name == "gelsight_demo":
             tactile_sensor = module.make_sensor(model, data)
@@ -180,8 +211,30 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 track_camera(name, model, data, camera)
             elif name in EXTRA_DURATIONS and hasattr(module, "update_camera"):
                 module.update_camera(model, data, camera)
-            renderer.update_scene(data, camera=camera, scene_option=rov_options)
+            renderer.update_scene(data, camera=camera, scene_option=scene_options)
             rendered = Image.fromarray(renderer.render())
+            if name == "bronchoscope":
+                draw = ImageDraw.Draw(rendered)
+                draw.rectangle((4, 4, 203, 20), fill=(17, 18, 20))
+                draw.text(
+                    (8, 7),
+                    f"SHAFT FRICTION | PULL {data.ctrl[2]:.2f} N",
+                    fill=(242, 242, 238),
+                )
+            if connector_renderer:
+                connector_renderer.update_scene(data, camera=close_camera)
+                close_image = Image.fromarray(connector_renderer.render())
+                draw = ImageDraw.Draw(rendered)
+                draw.rectangle(
+                    (226, 4, 355, 111), fill=(17, 18, 20), outline=(110, 115, 120)
+                )
+                draw.text((231, 7), "CONNECTOR DETAIL", fill=(242, 242, 238))
+                rendered.paste(close_image, (230, 18))
+            if name == "granular_tumbler":
+                draw = ImageDraw.Draw(rendered)
+                draw.text((120, 25), "SLIDING FRICTION", fill=(220, 224, 225))
+                for x, friction in zip((57, 139, 221, 303), module.FRICTIONS):
+                    draw.text((x, 70), str(friction), fill=(240, 216, 173), anchor="mm")
             if tactile_sensor is not None:
                 image = module._without_visible_shell(
                     model, lambda: tactile_sensor.tactile_image
@@ -195,7 +248,7 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 rendered.paste(image, (230, 170))
             if rov_camera is not None:
                 rov_camera.update_scene(
-                    data, camera="front_camera", scene_option=rov_options
+                    data, camera="front_camera", scene_option=scene_options
                 )
                 image = Image.fromarray(rov_camera.render())
                 draw = ImageDraw.Draw(rendered)

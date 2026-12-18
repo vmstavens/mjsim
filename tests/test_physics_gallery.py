@@ -18,7 +18,7 @@ package = importlib.util.module_from_spec(spec)
 sys.modules["physics"] = package
 spec.loader.exec_module(package)
 
-from physics.catalog import EXAMPLES, drive, load_example
+from physics.catalog import CONNECTOR_FLEX_COLORS, EXAMPLES, drive, load_example
 from physics.palette import FLAME, OFF_WHITE, apply_palette
 
 
@@ -36,9 +36,11 @@ def test_gallery_dynamics_and_palette(name, tmp_path, monkeypatch):
             reference = any(
                 part in flex_name for part in EXAMPLES[name].reference_flexes
             )
-            np.testing.assert_allclose(
-                model.flex_rgba[i, :3], (OFF_WHITE if reference else FLAME)[:3]
-            )
+            expected = OFF_WHITE if reference else FLAME
+            for fragment, color in CONNECTOR_FLEX_COLORS.get(name, {}).items():
+                if fragment in flex_name:
+                    expected = color
+            np.testing.assert_allclose(model.flex_rgba[i, :3], expected[:3])
     np.testing.assert_array_equal(model.geom_size, original.geom_size)
     np.testing.assert_array_equal(model.body_mass, original.body_mass)
     np.testing.assert_array_equal(model.geom_friction, original.geom_friction)
@@ -72,6 +74,73 @@ def test_marker_roles_and_material_transparency():
     np.testing.assert_allclose(model.site("actual_frame").rgba[:3], OFF_WHITE[:3])
     np.testing.assert_allclose(model.site("target_frame").rgba[:3], FLAME[:3])
     assert model.site("hidden_sensor").rgba[3] == 0
+
+
+@pytest.mark.parametrize("name,stroke", [("rj45", 0.0162), ("osfp", 0.066)])
+def test_connector_insertion_and_release_cycle(name, stroke):
+    model, data = load_example(name)
+    peak_ipc_force = 0.0
+    positions = {}
+    for step in range(round(6 / model.opt.timestep)):
+        drive(name, model, data)
+        mj.mj_step(model, data)
+        peak_ipc_force = max(peak_ipc_force, np.max(data.flexvert_lambda, initial=0))
+        if step + 1 in (round(2.5 / model.opt.timestep), round(6 / model.opt.timestep)):
+            positions[step + 1] = data.joint("insert").qpos[0].copy()
+    assert positions[round(2.5 / model.opt.timestep)] > stroke * 0.9
+    assert abs(positions[round(6 / model.opt.timestep)]) < stroke * 0.1
+    assert peak_ipc_force > 0  # IPC reactions are not counted by data.ncon.
+    assert np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()
+    assert not any(warning.number for warning in data.warning)
+
+
+@pytest.mark.parametrize("name", ["rj45", "osfp"])
+def test_connector_cable_attaches_bends_and_contacts_floor(name):
+    from physics.connector_cables import CABLES
+
+    model, data = load_example(name)
+    cable = CABLES[name]
+    flex = mj.mj_name2id(model, mj.mjtObj.mjOBJ_FLEX, "cable")
+    first = model.flex_vertadr[flex]
+    count = model.flex_vertnum[flex]
+    initial = data.flexvert_xpos[first : first + count].copy()
+    for _ in range(round(2.5 / model.opt.timestep)):
+        drive(name, model, data)
+        mj.mj_step(model, data)
+    mj.mj_forward(model, data)
+    positions = data.flexvert_xpos[first : first + count]
+    body = data.body(cable.body)
+    local_anchor = body.xmat.reshape(3, 3).T @ (positions[-1] - body.xpos)
+    np.testing.assert_allclose(local_anchor, cable.anchor, atol=1e-8)
+    length = np.linalg.norm(np.diff(positions, axis=0), axis=1).sum()
+    assert abs(length / cable.length - 1) < 0.01
+    assert positions[0, 2] < initial[0, 2] - 0.003
+    assert positions[:, 2].min() > cable.radius - 0.001
+    assert any(flex in contact.flex for contact in data.contact)
+    assert not any(warning.number for warning in data.warning)
+
+
+@pytest.mark.parametrize("name", ["rj45", "osfp"])
+def test_connector_cable_small_load_matches_bending_rigidity(name):
+    from physics.connector_cables import CABLES
+
+    model, data = load_example(name)
+    cable = CABLES[name]
+    model.opt.gravity[:] = 0
+    flex = mj.mj_name2id(model, mj.mjtObj.mjOBJ_FLEX, "cable")
+    first = model.flex_vertadr[flex]
+    count = model.flex_vertnum[flex]
+    data.xfrc_applied[model.body("cable_0").id, 2] = -0.001
+    mj.mj_step(model, data, nstep=2500)
+    mj.mj_forward(model, data)
+    vertices = data.flexvert_xpos[first : first + count]
+    # One edge is clamped, so use the remaining length in the cantilever law.
+    free_length = cable.length * (count - 2) / (count - 1)
+    rigidity = cable.young * np.pi * cable.radius**4 / 4
+    expected_deflection = 0.001 * free_length**3 / (3 * rigidity)
+    deflection = vertices[-2, 2] - vertices[0, 2]
+    assert deflection == pytest.approx(expected_deflection, rel=0.25)
+    assert not any(warning.number for warning in data.warning)
 
 
 @pytest.mark.skipif(

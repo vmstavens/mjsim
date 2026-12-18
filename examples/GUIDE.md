@@ -43,18 +43,57 @@ Run `physics_gallery.py <name>` or pass `--list` for the physical systems.
 | `pulley` | 4.0.0+ |
 | `basket` | 4.0.0+ |
 | `coil` | 4.0.0+ |
+| `rj45` | 4.2.0+ |
+| `osfp` | 4.2.0+ |
 | `gears` | 4.0.0+ |
 | `nut_bolt` | 4.0.0+ |
 | `treadmill` | 4.0.0+ |
 | `twisty_cube` | 4.0.0+ |
 
-All bundled gallery models are pinned to MuJoCo 4.0.0. Assets are bundled for
+The original gallery models are pinned to MuJoCo 4.0.0; the connector models
+are pinned to 4.2.0. Assets are bundled for
 offline use. Sources and Apache 2.0 licensing are in
 [UPSTREAM.md](physics/models/UPSTREAM.md).
 
 Use `--manual` for viewer actuator controls, `--original-colors` to compare the
 upstream appearance, and `--headless --duration 5` for a simulation-only rollout.
 Close the native viewer to exit. Double-click and Ctrl-drag to perturb a body.
+
+Both connector examples include a flexible, gravity-loaded cable segment clamped
+to the moving plug. The free tail can bend and contact the table; it is a short
+section of cable, not a complete cable assembly. The GIFs include a close-up of
+the latch, while the viewer camera shows the cable and connector together.
+
+| Model | Cable section | Diameter | Mass per metre | Effective Young's / shear modulus |
+| --- | --- | --- | --- | --- |
+| `rj45` | 120 mm | 6.2 mm | 0.040 kg/m | 10 MPa / 3 MPa |
+| `osfp` | 180 mm | 9.5 mm | 0.100 kg/m (estimated) | 8 MPa / 2.4 MPa |
+
+The Cat 6 diameter and mass per metre are from [Belden 7834A](https://catalog.belden.com/techdata/EN/7834A_techdata.pdf);
+the 800G twinax diameter is a representative 30 AWG, 16-pair cable from
+[Siemon's 800G OSFP datasheet](https://files.siemon.com/en/specsheet/siemon-passive-and-active-copper-cables-800g-pam4-osfp-straight-throughs-and-breakouts_spec-sheet.pdf).
+The elastic moduli and OSFP mass are **unmeasured estimates**, not manufacturer
+specifications. Each cable is an inextensible circular elastic rod: the above
+moduli correspond to approximate bending rigidities of 0.00073 and 0.0032 N·m²,
+respectively. Real cable stiffness depends on construction, bending history and
+inter-wire friction, so measure the actual cable before using these values for
+quantitative force predictions. A minimum bend radius does not determine bending
+stiffness, and these models do not enforce a minimum bend radius.
+
+The cable uses ordinary flex contact with the floor, while the connector latches
+retain the upstream IPC contact. The two vertices nearest the plug are clamped
+to it. Gravity is enabled for the tails; the connector fixture is gravity
+compensated and its vertical support stiffened to keep the mating parts aligned.
+Cable contact with the connector housing is excluded, and the short initial
+straight cable is allowed to settle under gravity.
+
+`rj45` shows an Ethernet plug with a flexible clip; `osfp` shows an OSFP-800G
+transceiver, a high-speed network module that slots into a switch cage. Their
+automated six-second sequence inserts the connector, holds it, actuates the
+release, and withdraws it. The upstream models use interpolated flexible
+latches and IPC contact with simplified, slide-only fixtures; they are mechanical
+demonstrations, not simulations of electrical signals or complete cables. Use
+`--manual` and the viewer actuator sliders to operate insertion and release.
 
 ## MuJoCo 4 features
 
@@ -109,6 +148,65 @@ preview duration; `--duration` overrides it. Pillow is only needed for GIF expor
 The renderer uses the same model loader, inputs, palette, and cameras as the
 interactive gallery. It stops on runtime warnings or non-finite states.
 The older gripper example may download its robot description on first use.
+
+## Experimental Ethernet cable grasp
+
+```bash
+uv run python examples/ethernet_mocap_grasp.py
+uv run python examples/ethernet_mocap_grasp.py --manual
+uv run python examples/ethernet_mocap_grasp.py --headless
+```
+
+The orange marker is a mocap body welded to a movable cable vertex, 30 mm behind
+the plug's boot. The automatic sequence pushes the cable into the jack, then
+releases the weld. In manual mode, use A/D to move the grasp along the cable,
+W/S to move it vertically, G to release it, and R to reset and reattach it.
+The mocap marker is an idealized grasp: it has no physical fingers, contact-based
+grip, or force limit. The upstream slide fixture keeps the plug aligned with the
+jack. The existing Cat 6 tail and flexible latch are reused; the separate thumb
+plunger and the direct plug insertion actuator are removed. A seated plug after
+release alone is not a measurement of latch retention strength.
+
+## Bronchoscope tendon friction
+
+[`bronchoscope.py`](bronchoscope.py) uses four tendons routed from the handle, through the shaft, to
+the steering tip. MuJoCo 4.2's capstan friction reduces transmitted tension
+as the tendon slides through a bent shaft; the actuator slider specifies the
+handle-side pull in newtons. The tip's orange section still bends under the
+transmitted pull. Choose the tip camera in the viewer for the camera view.
+
+```bash
+# Repeatable, airway-free straight versus curved comparison (no viewer).
+uv run python examples/bronchoscope_friction.py --compare
+
+# Inspect a 90-degree curved test shaft, with tendons visible through its shell.
+uv run python examples/bronchoscope_friction.py --bench --bend-degrees 90 --show-routing
+
+# Airway, manual actuator sliders and airway contact.
+uv run python examples/bronchoscope.py
+```
+
+Use the Actuation panel to pull `pull_xp`, `pull_xm`, `pull_yp`, and `pull_ym`;
+`base_height` and `base_rotation` control insertion and rotation. `--friction 0`
+is a frictionless comparison, and `--friction 1` is the illustrative default.
+For a scripted bench check, add `--headless --pull 0.5 --duration 3` to
+`bronchoscope_friction.py` (pull is in N).
+The comparison ramps a 0.5 N pull over one second and holds it for two; reported
+tip angles are relative to the local shaft end, not the world. The bench's
+`--bend-degrees` is a stress-free, distributed rest curve, not a reconstruction
+of an airway-induced bend. Without `--bench`, the shaft starts straight and
+can bend under forces and airway contact.
+
+This is an experimental mechanical approximation, not a calibrated device
+model. Each tendon uses eight discrete frictional guides along the shaft, the
+MuJoCo per-tendon limit, so tight or reversing curves between guides are not
+fully resolved. The tip guides are frictionless; tendon stretch, sheath
+clearance, and other instrument losses are not modeled. Friction depends on
+the direction and history of motion, not only the current shaft angle. The
+comparison isolates routing friction and does not predict clinical performance.
+The longer tendon routing can excite slow shaft oscillations after a command is
+released. The separate `bronchoscope_friction.py` entry point retains the
+airway-free comparison and curved bench options.
 
 ## Bronchoscope video
 
@@ -189,7 +287,7 @@ MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py mj_xml
 ```
 
 The bronchoscope preview shows the full 28-second automatic insertion with a
-tip-camera inset. Regenerate it with:
+gentle tendon pull toward the end and a tip-camera inset. Regenerate it with:
 
 ```bash
 MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py bronchoscope --fps 10
@@ -217,6 +315,9 @@ integrates at 2 ms independently of its demonstration sampling interval.
 | --- | --- | --- |
 | `conveyor_belt.py` | Three feeder belts deliver six bags to a circular luggage carousel using native surface-velocity contact friction | MuJoCo 3.11+; `--headless`. |
 | `particle_container.py` | Damped particles stirred by a moving paddle | `--headless`; `--particles` selects approximate count. |
+| `liquid_2d.py` | 2D SPH dam break with a movable paddle | Viewer Actuation panel controls the paddle; `--headless --duration 6` measures a rollout. |
+| `granular_islands.py` | Sand-like grains using MuJoCo contacts and constraint islands | `--show-islands`; `--shared`; `--benchmark --threads 4`. |
+| `granular_tumbler.py` | Four closed containers rotate grains with different friction | `--show-islands`; `--manual`; `--headless --threads 4`. |
 | `mk_flex.py` | Rope, cloth, soft cube, custom mesh flex, and native elastic cable | `--headless`; uses the `make_flex` API and native rod elasticity (MuJoCo 4.x). |
 | `velux_sealing.py` | Flexible sealing strip built from repeated mesh segments | `--headless`; bundled profile mesh. |
 | `earth_digger.py` | Excavator linkage with slider-crank hydraulic transmissions | Use the viewer Actuation panel to operate the slew, boom, stick, and bucket. |
@@ -225,6 +326,61 @@ integrates at 2 ms independently of its demonstration sampling interval.
 | `modelling.py` | Robotiq gripper, bunny, cable, cloth, jello, and free ball | Downloads robot descriptions when uncached. |
 | `deformable_assets.py` | Generate cable and cloth specs and export XML | Utility example. |
 | `dlo-insert.py` | Cable insertion into a pipe | Viser browser viewer. |
+
+The liquid example uses MuJoCo to integrate the particles and resolve their
+contacts with the tank and paddle. A short Python calculation supplies 2D SPH
+pressure and pairwise velocity-damping forces; particle-particle MuJoCo contacts
+are disabled to avoid counting the interaction twice. It is a visual, weakly
+compressible approximation, without surface tension or corrections for density
+near walls and free surfaces. It is not calibrated for quantitative fluid forces.
+
+```bash
+uv run python examples/liquid_2d.py
+uv run python examples/liquid_2d.py --headless --duration 6
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py liquid_2d --fps 20
+```
+
+The granular example uses native MuJoCo contacts and friction between grains.
+Each sphere is restricted to a plane, so this is a 2D granular approximation,
+not calibrated sand. The four compartments keep the main contact networks
+separate; without dividers the grains can form one large connected island.
+Colors selected with `--show-islands` represent MuJoCo's current constraint
+islands, which can change as contacts appear and disappear.
+
+```bash
+uv run python examples/granular_islands.py --show-islands
+uv run python examples/granular_islands.py --benchmark --threads 4
+uv run python examples/granular_islands.py --benchmark --threads 4 --shared
+```
+
+The benchmark runs the same initial conditions with islands and MuJoCo worker
+threads independently enabled and disabled. A zero-worker run has no thread
+pool; the thread pool belongs to `MjData`. It reports wall time and measured
+island sizes in degrees of freedom after a warmup. Timing depends on hardware
+and contact topology: a single connected pile leaves less island-level work to
+parallelize. See [MuJoCo's threading documentation](https://mujoco.readthedocs.io/en/4.0.0/programming/simulation.html#multi-threading).
+In the liquid example, SPH forces are calculated in Python and do
+not connect particles into MuJoCo constraint islands; MuJoCo's worker pool does
+not parallelize that calculation.
+
+The rotating granular comparison starts all four containers with the same
+particles. From left to right, the sliding-friction coefficients for both the
+grains and their container walls are 0.3, 0.5, 0.8 and 1.4. The independent
+hinges can be controlled together by the automatic motion or separately through
+the viewer's Actuation panel. These are friction differences, not viscosity;
+the spheres remain a simplified 2D model of granular material.
+
+```bash
+uv run python examples/granular_tumbler.py --show-islands
+uv run python examples/granular_tumbler.py --manual
+uv run python examples/granular_tumbler.py --headless --threads 0 --no-islands
+uv run python examples/granular_tumbler.py --headless --threads 0
+uv run python examples/granular_tumbler.py --headless --threads 4
+```
+
+The headless commands time rollouts with the same starting conditions and
+commands using different solver settings. Independent containers use distinct collision masks and can form
+separate contact islands; grains in free flight can also form smaller islands.
 
 ## Robotics and control
 

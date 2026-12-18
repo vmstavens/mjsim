@@ -43,6 +43,7 @@ def apply_palette(
     accents: tuple[str, ...] = (),
     *,
     geom_colors: Mapping[str, np.ndarray] | None = None,
+    geom_material_colors: Mapping[str, np.ndarray] | None = None,
     site_colors: Mapping[str, np.ndarray] | None = None,
     flex_colors: Mapping[str, np.ndarray] | None = None,
 ) -> None:
@@ -50,6 +51,7 @@ def apply_palette(
 
     Name fragments also match replicated bodies. Existing transparency is kept.
     Materials are detached so an upstream texture cannot tint the chosen colors.
+    Material-name overrides can distinguish unnamed geoms before detachment.
     Call once, before opening the viewer (textures are uploaded on creation).
     """
     for i in range(model.ngeom):
@@ -65,6 +67,9 @@ def apply_palette(
         material = model.geom_matid[i]
         if material >= 0:
             alpha = min(alpha, model.mat_rgba[material, 3])
+            if geom_material_colors:
+                material_name = model.material(material).name or ""
+                color = geom_material_colors.get(material_name, color)
         model.geom_rgba[i] = color
         model.geom_rgba[i, 3] = alpha
     model.geom_matid[:] = -1

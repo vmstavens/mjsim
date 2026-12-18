@@ -6,7 +6,51 @@ from pathlib import Path
 import mujoco as mj
 import numpy as np
 
-from .palette import OFF_WHITE, apply_palette
+from .palette import (
+    COOL_GRAY,
+    FLAME,
+    GRAPHITE,
+    LIGHT_ORANGE,
+    OFF_WHITE,
+    apply_palette,
+    rgba,
+)
+
+# Upstream materials identify otherwise unnamed visual parts of the connectors.
+DARK_METAL = rgba("565b62")
+CABLE_GRAY = rgba("747b83")
+CONNECTOR_MATERIAL_COLORS = {
+    "pcb_fr4": GRAPHITE,
+    "brass": COOL_GRAY,
+    "nickel": OFF_WHITE,
+    "cage_nickel": OFF_WHITE,
+    "gold": LIGHT_ORANGE,
+    "led_green": LIGHT_ORANGE,
+    "led_amber": OFF_WHITE,
+    "boot_blue": DARK_METAL,
+    "boot_black": DARK_METAL,
+    "heatsink": COOL_GRAY,
+    "anodized": DARK_METAL,
+    "red_tab": FLAME,
+}
+CONNECTOR_FLEX_COLORS = {
+    "rj45": {
+        "jack": COOL_GRAY,
+        "plug_body": OFF_WHITE,
+        "thumb_pad": DARK_METAL,
+        "cable": CABLE_GRAY,
+    },
+    "osfp": {
+        "cage": COOL_GRAY,
+        "plug": DARK_METAL,
+        "cam_": OFF_WHITE,
+        "cable": CABLE_GRAY,
+    },
+}
+CONNECTOR_CLOSEUP = {
+    "rj45": ((-0.012, 0, 0.012), 0.055, 130, -20),
+    "osfp": ((-0.01, 0, 0.038), 0.105, 130, -22),
+}
 
 
 @dataclass(frozen=True)
@@ -27,6 +71,32 @@ class Example:
 
 
 EXAMPLES = {
+    "rj45": Example(
+        "connectors/rj45.xml",
+        "An RJ45 Ethernet plug snaps into its jack and releases.",
+        "The orange clip bends against the pale jack; a plunger presses it for withdrawal. Use --manual for actuator sliders.",
+        accents=("pusher",),
+        lookat=(-0.065, 0, 0.012),
+        distance=0.26,
+        azimuth=130,
+        elevation=-20,
+        duration=6,
+        min_version=(4, 2, 0),
+        reference_flexes=("jack", "plug_body", "thumb_pad"),
+    ),
+    "osfp": Example(
+        "connectors/osfp.xml",
+        "An OSFP-800G network transceiver latches into a switch cage.",
+        "The orange spring tabs flex around the plug; the pull tab cams them open for withdrawal. Use --manual for actuator sliders.",
+        accents=("pull_tab",),
+        lookat=(-0.065, 0, 0.038),
+        distance=0.39,
+        azimuth=130,
+        elevation=-22,
+        duration=6,
+        min_version=(4, 2, 0),
+        reference_flexes=("cage", "plug", "cam_"),
+    ),
     "newton_cradle": Example(
         "replicate/newton_cradle.xml",
         "Momentum transfer through seven suspended balls.",
@@ -294,16 +364,28 @@ def load_example(
         )
     path = Path(__file__).resolve().parent / "models" / example.path
     spec = mj.MjSpec.from_file(str(path))
+    if name in CONNECTOR_FLEX_COLORS:
+        from .connector_cables import add_connector_cable
+
+        add_connector_cable(spec, name)
+    if name in ("rj45", "osfp") and not original_colors:
+        # The close-up upstream lights wash out the gallery's pale palette.
+        for light in spec.lights:
+            light.diffuse[:] *= 0.2
+            light.specular[:] *= 0.2
     model = spec.compile()
     if not original_colors:
         apply_palette(
             model,
             example.accents,
-            flex_colors={name: OFF_WHITE for name in example.reference_flexes},
+            geom_material_colors=CONNECTOR_MATERIAL_COLORS
+            if name in CONNECTOR_FLEX_COLORS
+            else None,
+            flex_colors=CONNECTOR_FLEX_COLORS.get(
+                name, {name: OFF_WHITE for name in example.reference_flexes}
+            ),
         )
         if name == "dominos":
-            from .palette import FLAME
-
             dynamic_geoms = np.flatnonzero(model.geom_bodyid > 0)
             model.geom_rgba[dynamic_geoms[::4], :3] = FLAME[:3]
     data = mj.MjData(model)
@@ -326,7 +408,19 @@ def track_camera(
 def drive(name: str, model: mj.MjModel, data: mj.MjData) -> None:
     """Update demonstration inputs; manual mode leaves these to viewer sliders."""
     t = data.time
-    if name == "slider_crank":
+    if name in ("rj45", "osfp"):
+        phase = t % 6
+        inserted = 0.0162 if name == "rj45" else 0.066
+        released = 0.0085 if name == "rj45" else 0.006
+        release_name = "release" if name == "rj45" else "unlatch"
+        # Insert, hold, release the latch, then withdraw and reset the release.
+        insertion = np.clip(phase / 2, 0, 1) * (1 - np.clip((phase - 3.2) / 1.8, 0, 1))
+        release = np.clip((phase - 2.4) / 0.8, 0, 1) * (
+            1 - np.clip((phase - 5) / 0.8, 0, 1)
+        )
+        data.ctrl[model.actuator("insert").id] = inserted * insertion
+        data.ctrl[model.actuator(release_name).id] = released * release
+    elif name == "slider_crank":
         data.ctrl[:] = 0.07 * np.sin(1.5 * t + np.arange(model.nu))
     elif name == "muscle_arm":
         phase = np.sin(

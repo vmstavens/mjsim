@@ -54,7 +54,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
     <td width="33%"><a href="examples/physics/models/slider_crank/slider_crank.xml"><img src="examples/media/slider_crank.gif" alt="slider_crank" width="100%"></a><br>Slider-crank</td>
   </tr>
   <tr>
-    <td width="33%"><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tip-camera view" width="100%"></a><br>Bronchoscope</td>
+    <td width="33%"><a href="examples/bronchoscope.py"><img src="examples/media/bronchoscope.gif" alt="Bronchoscope insertion with tendon friction and tip-camera view" width="100%"></a><br>Bronchoscope</td>
     <td width="33%"><a href="examples/snap_fit.py"><img src="examples/media/snap_fit.gif" alt="Snap fit opening with a force-sensing finger" width="100%"></a><br>Snap fit</td>
     <td width="33%"><a href="examples/tendon_snake.py"><img src="examples/media/tendon_snake.gif" alt="Tendon-driven snake with contact force and tension graphs" width="100%"></a><br>Tendon-driven snake</td>
   </tr>
@@ -81,6 +81,11 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   <tr>
     <td width="33%"><a href="examples/admittance_controller_gui.py"><img src="examples/media/admittance_controller_gui.gif" alt="UR arm responding to contact with force and position graphs" width="100%"></a><br>Admittance controller</td>
     <td width="33%"><a href="examples/gelsight_demo.py"><img src="examples/media/gelsight_demo.gif" alt="A sphere indents a GelSight-style sensor, alongside its tactile image" width="100%"></a><br>GelSight tactile sensor</td>
+    <td width="33%"><a href="examples/liquid_2d.py"><img src="examples/media/liquid_2d.gif" alt="2D liquid particles flow through a tank around a movable paddle" width="100%"></a><br>2D liquid</td>
+  </tr>
+  <tr>
+    <td width="33%"><a href="examples/physics/models/connectors/rj45.xml"><img src="examples/media/rj45.gif" alt="Ethernet plug inserts into an RJ45 jack and releases" width="100%"></a><br>RJ45 Ethernet connector</td>
+    <td width="33%"><a href="examples/physics/models/connectors/osfp.xml"><img src="examples/media/osfp.gif" alt="OSFP network transceiver inserts into a switch cage and releases" width="100%"></a><br>OSFP network transceiver</td>
     <td></td>
   </tr>
   <tr><th colspan="3">More simulations (no GIF preview yet)</th></tr>

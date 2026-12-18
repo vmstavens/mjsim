@@ -1,4 +1,4 @@
-"""Manual bronchoscope control at an opened airway inlet, with tip video.
+"""Bronchoscope control at an opened airway inlet, with tip video and tendon friction.
 
 Run from any directory. A detailed visual airway and a simplified rigid-flex
 collision surface share a frame. Rod stiffness and contact tuning are illustrative.
@@ -21,6 +21,7 @@ BASE_POSITION = np.array([0.21, 0.0, 0.49])
 SHAFT_LENGTH = 0.28
 TIP_LENGTH = 0.06
 MAX_TENSION = 0.6  # newtons, positive commands only pull
+DEFAULT_SHAFT_FRICTION = 1.0  # dimensionless; illustrative, not device-calibrated
 INSERTION_RANGE = (-0.25, 0.10)  # metres: negative advances, positive retracts
 INSERTION_DEPTH = 0.06
 INSERTION_SECONDS = 24.0
@@ -207,16 +208,31 @@ def build_model(
     *,
     collision: Path | None = None,
     collisions: bool = True,
+    shaft_friction: float | None = DEFAULT_SHAFT_FRICTION,
+    shaft_bend: float = 0.0,
+    show_routing: bool = False,
 ) -> mj.MjModel:
     """Build the scope, optional airway surface, and tendon controls."""
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError("Airway scale must be finite and positive")
+    if shaft_friction is not None and (
+        not np.isfinite(shaft_friction) or shaft_friction < 0
+    ):
+        raise ValueError("Shaft friction must be finite and nonnegative")
+    if not np.isfinite(shaft_bend) or abs(shaft_bend) > np.pi:
+        raise ValueError("Shaft rest bend must be finite and within +/- pi radians")
+    if shaft_bend and shaft_friction is None:
+        raise ValueError("A shaft rest bend is available only in the friction model")
 
     spec = mj.MjSpec()
     spec.modelname = "airway_bronchoscope"
     spec.compiler.degree = False
     spec.option.timestep = 0.001
     spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
+    if shaft_friction is not None:
+        # Primal NoSlip reduces creeping of the capstan holding constraints.
+        spec.option.enableflags |= mj.mjtEnableBit.mjENBL_PRIMALNOSLIP
+        spec.option.noslip_iterations = 10
     spec.stat.center[:] = [0, 0, 0.32]
     spec.stat.extent = 0.8
     spec.visual.global_.offwidth, spec.visual.global_.offheight = 1200, 900
@@ -307,6 +323,14 @@ def build_model(
 
     parent = base
     previous_length = 0.0
+    # Eight frictional guides are the current MuJoCo limit per tendon.  Spread
+    # them over the shaft; the guide at the tip root is an ordinary site.
+    shaft_guides = (1, 3, 5, 7, 10, 12, 14, 17)
+    if shaft_friction is not None:
+        for name, x, y in (("xp", 1, 0), ("xm", -1, 0), ("yp", 0, 1), ("ym", 0, -1)):
+            base.add_site(
+                name=f"shaft_guide_{name}_base", pos=[x * 0.0019, y * 0.0019, 0]
+            )
     # Discrete elastic rod: passive ball joints provide bending and twist.
     for section, count, length, radius, stiffness, damping in (
         ("shaft", 20, SHAFT_LENGTH, 0.003, 0.12, 0.002),
@@ -317,6 +341,10 @@ def build_model(
             body = parent.add_body(
                 name=f"{section}_{i}", pos=[0, 0, -previous_length], gravcomp=1
             )
+            if section == "shaft" and i > 0 and shaft_bend:
+                # Optional stress-free test fixture, distributed over 19 joints.
+                half_angle = shaft_bend / 38
+                body.quat[:] = [np.cos(half_angle), 0, np.sin(half_angle), 0]
             if section != "shaft" or i != 0:
                 body.add_joint(
                     name=f"{section}_joint_{i}",
@@ -327,15 +355,28 @@ def build_model(
                     limited=1,
                     range=[0, 0.5],
                 )
-            body.add_geom(
+            geom = body.add_geom(
                 name=f"{section}_geom_{i}",
                 type=mj.mjtGeom.mjGEOM_CAPSULE,
                 size=[radius, 0, 0],
                 fromto=[0, 0, 0, 0, 0, -segment],
                 density=1100,
             )
+            if show_routing:
+                geom.rgba[3] = 0.18
             if section == "shaft" and i == count - 1:
                 body.add_site(name="tip_root", pos=[0, 0, -segment])
+            if shaft_friction is not None and section == "shaft" and i in shaft_guides:
+                for name, x, y in (
+                    ("xp", 1, 0),
+                    ("xm", -1, 0),
+                    ("yp", 0, 1),
+                    ("ym", 0, -1),
+                ):
+                    body.add_site(
+                        name=f"shaft_guide_{name}_{i}",
+                        pos=[x * 0.0019, y * 0.0019, -segment],
+                    )
             if (section == "shaft" and i == count - 1) or section == "tip":
                 station = 0 if section == "shaft" else i + 1
                 for name, x, y in (
@@ -372,6 +413,11 @@ def build_model(
     )
     for name in TENDONS:
         tendon = spec.add_tendon(name=f"tendon_{name}", width=0.00035)
+        if shaft_friction is not None:
+            tendon.tensionref = mj.mjtTendonRef.mjTENREF_FIRST
+            tendon.wrap_site(f"shaft_guide_{name}_base")
+            for i in shaft_guides:
+                tendon.wrap_site(f"shaft_guide_{name}_{i}").capstan = shaft_friction
         for station in range(9):
             tendon.wrap_site(f"guide_{name}_{station}")
         # Negative gear converts positive actuator force to tendon shortening.
@@ -403,9 +449,18 @@ class BronchoscopeSim:
         *,
         collision: Path | None = None,
         collisions: bool = True,
+        shaft_friction: float | None = DEFAULT_SHAFT_FRICTION,
+        shaft_bend: float = 0.0,
+        show_routing: bool = False,
     ):
         self.model = build_model(
-            airway, scale, collision=collision, collisions=collisions
+            airway,
+            scale,
+            collision=collision,
+            collisions=collisions,
+            shaft_friction=shaft_friction,
+            shaft_bend=shaft_bend,
+            show_routing=show_routing,
         )
         self.data = mj.MjData(self.model)
         self.airway_id = mj.mj_name2id(self.model, mj.mjtObj.mjOBJ_GEOM, "airway")
@@ -546,6 +601,17 @@ def main() -> None:
         help="OBJ units to metres (default: mm)",
     )
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument(
+        "--friction",
+        type=float,
+        default=DEFAULT_SHAFT_FRICTION,
+        help="dimensionless shaft guide friction coefficient (default: 1.0; 0 disables friction)",
+    )
+    parser.add_argument(
+        "--show-routing",
+        action="store_true",
+        help="make the scope translucent to show tendon paths",
+    )
     collision_options = parser.add_mutually_exclusive_group()
     collision_options.add_argument(
         "--collision",
@@ -578,15 +644,20 @@ def main() -> None:
         parser.error("--duration must be finite and positive")
     if args.camera_output and not args.headless:
         parser.error("--camera-output requires --headless")
+    if not np.isfinite(args.friction) or args.friction < 0:
+        parser.error("--friction must be finite and nonnegative")
     sim = BronchoscopeSim(
         args.airway,
         args.airway_scale,
         collision=args.collision,
         collisions=not args.no_collision,
+        shaft_friction=args.friction,
+        show_routing=args.show_routing,
     )
     print(
         f"Airway: {args.airway}; checked insertion: {sim.insertion_depth * 1000:.0f} mm. "
-        f"Wall collisions: {'enabled' if sim.wall_id >= 0 else 'disabled'}."
+        f"Wall collisions: {'enabled' if sim.wall_id >= 0 else 'disabled'}. "
+        f"Shaft friction coefficient: {args.friction:g}."
     )
     if args.headless:
         steps = int(np.ceil(args.duration / sim.model.opt.timestep))

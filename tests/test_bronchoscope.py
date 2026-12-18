@@ -35,6 +35,7 @@ def test_supplied_airway_keeps_material_texture_and_scale(example):
     assert sim.wall_id >= 0
     assert model.flex_rigid[sim.wall_id]
     assert model.nv == 83  # The collision surface adds no degrees of freedom.
+    np.testing.assert_array_equal(model.tendon_capnum, 8)
     assert 0 < model.nflexelem <= 5000
     # Check the actual compiled mesh in world coordinates, including MuJoCo's
     # mesh recentering/rotation, rather than trusting XML scale attributes.
@@ -122,7 +123,8 @@ def test_supplied_airway_keeps_material_texture_and_scale(example):
         else:
             assert sim.wall_contact_stats()[0] == 0
         sim.command(-0.06)
-        sim.step(2000)
+        # Full-length tendons excite the shaft; allow it to settle after release.
+        sim.step(7000)
         assert np.linalg.norm(sim.data.site_xpos[tip] - rest) < 0.0015
     assert deflections[0] < 0.5 * deflections[1]
     model.flex_contype[:], model.flex_conaffinity[:] = contact_types
@@ -197,7 +199,7 @@ def test_tendons_pull_bend_and_release(example, tendon, axis, sign):
     assert sim.data.ten_length[tendon] < lengths[tendon] - 0.0005
     assert np.all(sim.data.actuator_force[2:] >= 0)
     sim.command()
-    sim.step(2000)
+    sim.step(7000)
     assert np.linalg.norm(sim.data.site_xpos[tip] - rest) < 0.0015
 
 
@@ -209,7 +211,7 @@ def test_base_motion_rotation_and_reset(example):
     )
     assert sim.model.geom("tip_geom_0").size[0] < sim.model.geom("shaft_geom_0").size[0]
     sim.command(height=-0.05, rotation=np.pi / 2, tensions=(0.5, 0, 0, 0))
-    sim.step(4000)
+    sim.step(6000)
     assert sim.data.joint("insertion").qpos[0] == pytest.approx(-0.05, abs=0.0002)
     assert sim.data.joint("rotation").qpos[0] == pytest.approx(np.pi / 2, abs=0.005)
     # Rotating the base rotates the local +X steering direction into world +Y.
