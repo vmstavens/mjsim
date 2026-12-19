@@ -565,10 +565,10 @@ and a sustained final trefoil match. No optional knot-analysis package is needed
   <tr>
     <td><a href="conveyor_belt.py"><img src="media/conveyor_belt.gif" alt="conveyor_belt" width="280" height="210"></a></td>
     <td><a href="particle_container.py"><img src="media/particle_container.gif" alt="particle_container" width="280" height="210"></a></td>
-    <td><a href="mj_xml.py"><img src="media/mj_xml.gif" alt="mj_xml" width="280" height="210"></a></td>
+    <td><a href="cloth_and_bag.py"><img src="media/mj_xml.gif" alt="Cloth drape" width="280" height="210"></a></td>
   </tr>
   <tr>
-    <td><a href="mocap_gripper_control.py"><img src="media/mocap_gripper_control.gif" alt="mocap_gripper_control" width="280" height="210"></a></td>
+    <td><a href="robotiq_gripper_control.py"><img src="media/mocap_gripper_control.gif" alt="Robotiq gripper control" width="280" height="210"></a></td>
     <td><a href="velux_sealing.py"><img src="media/velux_sealing.gif" alt="velux_sealing" width="280" height="210"></a></td>
     <td><a href="physics/models/slider_crank/slider_crank.xml"><img src="media/slider_crank.gif" alt="slider_crank" width="280" height="210"></a></td>
   </tr>

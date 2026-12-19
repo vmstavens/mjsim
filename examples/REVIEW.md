@@ -4,6 +4,12 @@ The original palette review covered the then-current 32 top-level scripts and
 checked 21 scene builders on MuJoCo 3.11.0. The MuJoCo 4 audit below extends that
 review; the historical filename comparisons remain useful when choosing examples.
 
+The examples formerly named `mj_tendon_finger.py`, `ur5e_control.py`,
+`mocap_gripper_control.py`, and `mj_xml.py` now have descriptive entry points:
+`bunny_press.py`, `ur10e_force_torque.py`, `robotiq_gripper_control.py`, and
+`cloth_and_bag.py`. The old paths remain as compatibility launchers. References
+to the historical names below describe the earlier audit.
+
 ## MuJoCo 4 migration audit
 
 The audit checks every source module import, scene builders, and
@@ -103,7 +109,7 @@ transparency, and accepts explicit geometry/site/flex color roles.
 ## Suggested cleanup order
 
 1. Retire the duplicated scratch robot scene and make the canonical entry points clear.
-2. Consider renaming the historical `ur5e_control.py` and `mj_tendon_finger.py` entry points; bunny-press startup instructions are corrected.
+2. The historical `ur5e_control.py` and `mj_tendon_finger.py` entry points have been renamed, with compatibility launchers retained.
 3. Extract shared weld/load-cell helpers while retaining the different sensor cases.
 4. Keep the completed palette coverage when adding scenes. Use explicit roles for start/goal, actual/target, and overlapping cloth layers.
 5. Keep browser overlays and plots on the shared colors; retain diagnostic sensor responses as sensor data. The current migration covers these presentation layers as well as model geometry.

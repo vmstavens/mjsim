@@ -44,6 +44,11 @@ EXTRA_DURATIONS = {
     "mocap_gripper_control": 14,
 }
 PREVIEWS = (*EXAMPLES, *EXTRA_DURATIONS)
+# Keep established preview names and GIF paths while importing descriptive modules.
+PREVIEW_MODULES = {
+    "mj_xml": "cloth_and_bag",
+    "mocap_gripper_control": "robotiq_gripper_control",
+}
 DIRECT_SCENES = frozenset(
     (
         "fracture_adhesion",
@@ -59,7 +64,7 @@ DIRECT_SCENES = frozenset(
 def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
     camera = mj.MjvCamera()
     if name in EXTRA_DURATIONS:
-        module = importlib.import_module(name)
+        module = importlib.import_module(PREVIEW_MODULES.get(name, name))
         if name in DIRECT_SCENES or name == "gelsight_demo":
             sim = None
         elif name == "bronchoscope":

@@ -46,10 +46,10 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   <tr>
     <td width="33%"><a href="examples/conveyor_belt.py"><img src="examples/media/conveyor_belt.gif" alt="conveyor_belt" width="100%"></a><br>Luggage conveyor</td>
     <td width="33%"><a href="examples/particle_container.py"><img src="examples/media/particle_container.gif" alt="particle_container" width="100%"></a><br>Particle stirring</td>
-    <td width="33%"><a href="examples/mj_xml.py"><img src="examples/media/mj_xml.gif" alt="mj_xml" width="100%"></a><br>Cloth drape</td>
+    <td width="33%"><a href="examples/cloth_and_bag.py"><img src="examples/media/mj_xml.gif" alt="Cloth drape" width="100%"></a><br>Cloth drape</td>
   </tr>
   <tr>
-    <td width="33%"><a href="examples/mocap_gripper_control.py"><img src="examples/media/mocap_gripper_control.gif" alt="mocap_gripper_control" width="100%"></a><br>Gripper control</td>
+    <td width="33%"><a href="examples/robotiq_gripper_control.py"><img src="examples/media/mocap_gripper_control.gif" alt="Robotiq gripper control" width="100%"></a><br>Gripper control</td>
     <td width="33%"><a href="examples/velux_sealing.py"><img src="examples/media/velux_sealing.gif" alt="velux_sealing" width="100%"></a><br>Flexible seal</td>
     <td width="33%"><a href="examples/physics/models/slider_crank/slider_crank.xml"><img src="examples/media/slider_crank.gif" alt="slider_crank" width="100%"></a><br>Slider-crank</td>
   </tr>
@@ -115,7 +115,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
     <td><a href="examples/heterogeneous_cylinder.py">Heterogeneous cylinder</a></td>
   </tr>
   <tr>
-    <td><a href="examples/mj_tendon_finger.py">Bunny press</a></td>
+    <td><a href="examples/bunny_press.py">Bunny press</a></td>
     <td><a href="examples/mk_flex.py">Flex models</a></td>
     <td><a href="examples/mocap_rod_wall_force_plot.py">Rod wall force</a></td>
   </tr>
@@ -147,7 +147,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   <tr>
     <td><a href="examples/sim.py">UR5e scene</a></td>
     <td><a href="examples/ur10e_dmp_cartesian.py">UR10e DMP</a></td>
-    <td><a href="examples/ur5e_control.py">UR tool sensor</a></td>
+    <td><a href="examples/ur10e_force_torque.py">UR10e tool sensor</a></td>
   </tr>
   <tr>
     <td><a href="examples/viser.py">G1 browser viewer</a></td>
@@ -178,7 +178,7 @@ See the [MuJoCo guide](https://mujoco.readthedocs.io/) for graphics runtime requ
 ## Start exploring
 
 ```bash
-uv run python examples/mj_xml.py drape
+uv run python examples/cloth_and_bag.py drape
 uv run python examples/physics_gallery.py --list
 uv run python examples/rod_twist.py
 ```

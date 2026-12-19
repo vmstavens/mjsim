@@ -21,11 +21,11 @@ def _example(name, monkeypatch):
 
 
 def test_frictional_cloths_settle_on_sphere(tmp_path, monkeypatch):
-    demo = _example("mj_xml", monkeypatch)
+    demo = _example("cloth_and_bag", monkeypatch)
     monkeypatch.chdir(tmp_path)
     sim = demo.Sim("drape")
     model, data = sim.model, sim.data
-    assert not np.any(model.flex_passive)
+    assert not np.any(model.flex_ipc)  # Ordinary constraint-solved contact.
     assert np.all(model.flex_condim == 3)
     model.opt.enableflags |= mj.mjtEnableBit.mjENBL_ENERGY
     mj.mj_step(model, data, nstep=round(3 / model.opt.timestep))
@@ -40,7 +40,15 @@ def test_frictional_cloths_settle_on_sphere(tmp_path, monkeypatch):
         assert vertices[:, 2].min() > 0.05  # Each sheet remains on the sphere.
 
 
-@pytest.mark.parametrize("name,scene", [("mj_xml", "bags"), ("mj_tendon_finger", None)])
+@pytest.mark.parametrize(
+    "name,scene",
+    [
+        ("cloth_and_bag", "bags"),
+        ("mj_xml", "bags"),
+        ("bunny_press", None),
+        ("mj_tendon_finger", None),
+    ],
+)
 def test_embedded_elastic_models_compile_and_step(name, scene, tmp_path, monkeypatch):
     demo = _example(name, monkeypatch)
     monkeypatch.chdir(tmp_path)

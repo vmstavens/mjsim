@@ -4,6 +4,11 @@ Start with the **physics gallery** for self-contained physical systems. The gall
 only imports MuJoCo and NumPy, uses bundled XML assets, and works offline. The
 remaining examples cover robotics, sensing, planning, and experimental modelling.
 Existing script paths are retained so commands and external links keep working.
+The legacy names `mj_tendon_finger.py`, `ur5e_control.py`,
+`mocap_gripper_control.py`, and `mj_xml.py` forward to `bunny_press.py`,
+`ur10e_force_torque.py`, `robotiq_gripper_control.py`, and
+`cloth_and_bag.py`, respectively. The GIF exporter keeps its existing
+`mj_xml` and `mocap_gripper_control` preview names and output paths.
 
 Scenes are built and modified with `mujoco.MjSpec` in Python. The gallery and
 robot examples load their existing bundled or external MJCF assets with
@@ -300,12 +305,12 @@ handled by the `discrete` integrator. Passive flex contacts are frictionless and
 will not hold sheets on a fixed sphere. Run either scene directly:
 
 ```bash
-uv run python examples/mj_xml.py drape
-uv run python examples/mj_xml.py bags --headless --duration 0.1
+uv run python examples/cloth_and_bag.py drape
+uv run python examples/cloth_and_bag.py bags --headless --duration 0.1
 ```
 
-The legacy `mj_tendon_finger.py` filename now reports its actual bunny-press
-scene; use the viewer's `press` actuator slider. The numerical DMP example
+`bunny_press.py` shows the elastic bunny and sliding indenter; use the viewer's
+`press` actuator slider. The numerical DMP example
 integrates at 2 ms independently of its demonstration sampling interval.
 
 
@@ -321,8 +326,8 @@ integrates at 2 ms independently of its demonstration sampling interval.
 | `mk_flex.py` | Rope, cloth, soft cube, custom mesh flex, and native elastic cable | `--headless`; uses the `make_flex` API and native rod elasticity (MuJoCo 4.x). |
 | `velux_sealing.py` | Flexible sealing strip built from repeated mesh segments | `--headless`; bundled profile mesh. |
 | `earth_digger.py` | Excavator linkage with slider-crank hydraulic transmissions | Use the viewer Actuation panel to operate the slew, boom, stick, and bucket. |
-| `mj_tendon_finger.py` | Experimental deformable bunny under an actuated press | Native viewer; newer flex features. |
-| `mj_xml.py` | MjSpec-built bag and draped deformables | Select `drape` (default) or `bags`; `--headless --duration 3`. |
+| `bunny_press.py` | Experimental deformable bunny under an actuated press | Native viewer; newer flex features. |
+| `cloth_and_bag.py` | MjSpec-built bag and draped deformables | Select `drape` (default) or `bags`; `--headless --duration 3`. |
 | `modelling.py` | Robotiq gripper, bunny, cable, cloth, jello, and free ball | Downloads robot descriptions when uncached. |
 | `deformable_assets.py` | Generate cable and cloth specs and export XML | Utility example. |
 | `dlo-insert.py` | Cable insertion into a pipe | Viser browser viewer. |
@@ -391,8 +396,8 @@ run. Some advanced examples need newer MuJoCo APIs than the package minimum.
 | --- | --- |
 | `sim.py` | Minimal UR5e and Robotiq gripper scene in a passive viewer. |
 | `robot.py` | UR10e and gripper using the `mjsim.Robot` wrapper and native viewer. |
-| `ur5e_control.py` | Despite its filename, a UR10e tool force/torque sensor scene with optional gripper and poking finger. |
-| `mocap_gripper_control.py` | Actuated gripper base picks up, lifts, and rotates a box. Starts with manual controls; `--auto` or `--headless` runs the sequence. |
+| `ur10e_force_torque.py` | UR10e tool force/torque sensor scene with optional gripper and poking finger. |
+| `robotiq_gripper_control.py` | Actuated gripper base picks up, lifts, and rotates a box. Starts with manual controls; `--auto` or `--headless` runs the sequence. |
 | `admittance_controller_gui.py` | UR admittance with live mass, damping, stiffness, and force/position plots; see [the controller report](report.md). |
 | `gelsight_demo.py` | GelSight-style virtual gel from camera depth, with a live tactile inset. |
 | `ur10e_dmp_cartesian.py` | Fit a Cartesian DMP to the bundled CSV demonstration and play it on a UR10e. |
