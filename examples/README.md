@@ -247,16 +247,25 @@ are not dynamic navigation tests.
 **radius and ulna** shapes surrounded by bonded **muscle, fat, and skin**.
 A rounded probe gently indents 1 mm above the radius, releases, then repeats
 between the bones. The native MuJoCo viewer shows measured upward probe force
-and indentation measurements for both locations.
+and indentation measurements for both locations, with live force–time and
+force–depth graphs. Orange denotes above the radius; pale denotes between bones.
+The two responses can be very similar and their force–depth curves may overlap.
+
+![Layered forearm cutaway with a probe and measured force graphs](media/forearm_indentation.gif)
 
 ```bash
 uv run python examples/forearm_indentation.py
 uv run python examples/forearm_indentation.py --headless --csv /tmp/forearm.csv
+uv run --with matplotlib python examples/forearm_indentation.py --headless --plot /tmp/forearm.png
+MUJOCO_GL=egl uv run --with pillow python examples/render_physics_gifs.py forearm_indentation --fps 10
 uv run --extra dev pytest tests/test_forearm_indentation.py
 ```
 
-Use the viewer's Visualization panel to inspect the translucent layers and
-mesh edges. CSV
+Press Space to pause or resume and R to replay. Use the viewer's Visualization
+panel to inspect the translucent layers and mesh edges. The colored cut faces
+are visual meshes derived from the fixed end-face geometry; they do not collide
+or change the physics: rust is muscle, orange is fat, the pale outer ring is
+skin, and the two ivory shapes are bone. CSV
 export contains time in seconds, measurement site, phase, indentation in metres,
 and signed world-z probe reaction in newtons. Positive force is upward.
 
@@ -288,7 +297,7 @@ Mass is accumulated from each tetrahedron's own tissue density; density is not
 used as a substitute for stiffness and has little influence on the settled,
 gravity-free indentation response.
 
-The simulation uses MuJoCo 3.17's `discrete` integrator, CG solver, and a 0.2 ms
+The simulation uses MuJoCo's `discrete` integrator, CG solver, and a 0.2 ms
 timestep to accommodate the thin, stiff skin. The sequence lasts 13 simulated
 seconds; physics work is budgeted per viewer frame, so execution can be slower
 than real time. Measurements are sampled at 20 Hz, after refreshing the actual
@@ -297,8 +306,8 @@ the undeformed faceted skin, accounting for the probe radius. The headless check
 rejects solver warnings, nonpositive sampled element volumes, absent hold
 forces, or failed recovery. The tests also check mass, material-interface
 conformity, fixed bone attachments, graph data, and CSV output.
-In the checked configuration, settled reactions are approximately 0.55 N above
-the radius and 0.56 N between the bones at 1 mm indentation. These are outputs
+In the checked MuJoCo 4.2 configuration, settled reactions are approximately
+0.40 N at each site at 1 mm indentation. These are outputs
 of this particular coarse model, not reference values for a human forearm.
 
 This is an **illustrative passive mechanics model**, not a patient-specific or

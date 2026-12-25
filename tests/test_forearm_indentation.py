@@ -94,7 +94,24 @@ def test_interfaces_share_vertices_and_bones_are_rigid(example, sim):
     assert sim.data.ncon == 0
 
 
-def test_indentation_measures_two_sites_and_recovers(example, tmp_path):
+def test_cut_faces_match_fixed_mesh_and_do_not_affect_contact(example, sim):
+    for name in (*example.TISSUES, *example.BONES):
+        geom = sim.model.geom(f"cut_near_{name}")
+        assert geom.contype[0] == geom.conaffinity[0] == 0
+        mesh_id = geom.dataid[0]
+        start = sim.model.mesh_vertadr[mesh_id]
+        count = sim.model.mesh_vertnum[mesh_id]
+        points = sim.model.mesh_vert[start : start + count]
+        points = points @ sim.data.geom_xmat[geom.id].reshape(3, 3).T
+        points += sim.data.geom_xpos[geom.id]
+        assert np.all((-0.10011 <= points[:, 1]) & (points[:, 1] <= -0.09999))
+    for name in example.BONES:
+        ids = np.flatnonzero(sim.model.geom_bodyid == sim.model.body(name).id)
+        assert len(ids) == 1 and sim.model.geom_group[ids[0]] == 0
+    assert sum(sim.tissue_masses().values()) == pytest.approx(sim.vertex_masses.sum())
+
+
+def test_indentation_measures_two_sites_and_recovers(example, tmp_path, monkeypatch):
     simulation = example.ForearmSim()
     reference = simulation.model.qpos_spring.copy()
     forces = example.run_headless(simulation)
@@ -126,8 +143,28 @@ def test_indentation_measures_two_sites_and_recovers(example, tmp_path):
     assert len(rows) == len(simulation.history)
     assert {r["site"] for r in rows} == {*simulation.site_names, "transfer"}
     assert max(float(r["probe_force_z_N"]) for r in rows) > 0
+    figures = example.ForearmFigures(simulation)
+    for site in range(2):
+        samples = example.site_series(simulation.history, site)
+        assert figures.force_time.linepnt[site] == len(samples)
+        np.testing.assert_allclose(
+            figures.force_time.linedata[site, : 2 * len(samples) : 2], samples[:, 0]
+        )
+        np.testing.assert_allclose(
+            figures.force_depth.linedata[site, : 2 * len(samples) : 2], samples[:, 1]
+        )
+        np.testing.assert_allclose(
+            figures.force_depth.linedata[site, 1 : 2 * len(samples) : 2], samples[:, 2]
+        )
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path / "matplotlib"))
+    plot = tmp_path / "forearm.png"
+    example.save_plot(simulation, plot)
+    assert plot.is_file() and plot.stat().st_size > 1000
     simulation.reset()
     np.testing.assert_allclose(simulation.positions(), simulation.points, atol=1e-12)
     assert simulation.steps == 0
     assert len(simulation.history) == 1
     assert simulation.probe_force() == 0
+    figures.update()
+    assert figures.force_time.linepnt[0] == 1
+    assert figures.force_time.linepnt[1] == 0

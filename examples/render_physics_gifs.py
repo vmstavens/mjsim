@@ -37,6 +37,7 @@ EXTRA_DURATIONS = {
     "conveyor_belt": 16,
     "mj_xml": 3,
     "particle_container": 7,
+    "forearm_indentation": 13,
     "liquid_2d": 6,
     "granular_islands": 5,
     "granular_tumbler": 7,
@@ -61,6 +62,59 @@ DIRECT_SCENES = frozenset(
 )
 
 
+def draw_forearm_preview(image, sim, module):
+    """Overlay tissue labels and the two recorded force plots on a GIF frame."""
+    draw = ImageDraw.Draw(image)
+    _, site, phase, depth, force = sim.history[-1]
+    name = "TRANSFER" if site < 0 else sim.site_names[site].upper()
+    draw.rectangle((4, 4, 222, 34), fill=(17, 18, 20))
+    draw.text((8, 6), f"{name} | {phase.upper()}", fill=(242, 242, 238))
+    draw.text(
+        (8, 20),
+        f"DEPTH {depth * 1000:.2f} mm  |  FORCE {force:.3f} N",
+        fill=(242, 242, 238),
+    )
+    draw.rectangle((275, 4, 355, 62), fill=(17, 18, 20))
+    for row, name in enumerate(("muscle", "fat", "skin", "bone")):
+        color = tuple(int(255 * c) for c in module.CAP_COLORS[name][:3])
+        y = 8 + row * 13
+        draw.rectangle((279, y, 286, y + 7), fill=color)
+        draw.text((290, y - 2), name.upper(), fill=(242, 242, 238))
+
+    series = [module.site_series(sim.history, i) for i in range(2)]
+    peak = max((float(rows[:, 2].max()) for rows in series if len(rows)), default=0)
+    ymax = max(0.5, 1.15 * peak)
+    for left, title, xcol, xmax, units in (
+        (4, "FORCE [N] / TIME", 0, sim.duration, "s"),
+        (183, "FORCE [N] / DEPTH", 1, sim.indentation * 1100, "mm"),
+    ):
+        draw.rectangle(
+            (left, 183, left + 173, 265), fill=(17, 18, 20), outline=(85, 88, 93)
+        )
+        draw.text((left + 5, 185), title, fill=(242, 242, 238))
+        x0, x1, y0, y1 = left + 27, left + 166, 207, 249
+        draw.line((x0, y0, x0, y1, x1, y1), fill=(110, 115, 120))
+        draw.text((left + 1, y0 - 4), f"{ymax:.1f}", fill=(173, 176, 181))
+        draw.text((left + 8, y1 - 4), "0", fill=(173, 176, 181))
+        draw.text((x0, 252), "0", fill=(173, 176, 181))
+        draw.text((x1, 252), f"{xmax:g}{units}", fill=(173, 176, 181), anchor="ra")
+        for i, rows in enumerate(series):
+            if len(rows) < 2:
+                continue
+            coords = [
+                (
+                    x0 + (x1 - x0) * np.clip(row[xcol] / xmax, 0, 1),
+                    y1 - (y1 - y0) * np.clip(row[2] / ymax, 0, 1),
+                )
+                for row in rows
+            ]
+            color = tuple(int(255 * c) for c in module.SITE_COLORS[i])
+            draw.line(coords, fill=color, width=2)
+    draw.text((8, 169), "RADIUS", fill=(255, 107, 43))
+    draw.text((68, 169), "BETWEEN BONES", fill=(242, 242, 238))
+    draw.text((254, 169), "ILLUSTRATIVE", fill=(173, 176, 181))
+
+
 def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
     camera = mj.MjvCamera()
     if name in EXTRA_DURATIONS:
@@ -69,6 +123,8 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
             sim = None
         elif name == "bronchoscope":
             sim = module.BronchoscopeSim(module.default_airway())
+        elif name == "forearm_indentation":
+            sim = module.ForearmSim()
         elif name == "particle_container":
             # A lighter 120-particle grid keeps README regeneration practical.
             sim = module.Sim(module.particle_grid(128))
@@ -88,7 +144,13 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
         else:
             model, data = (
                 (sim.model, sim.data)
-                if name in ("mj_xml", "bronchoscope", "admittance_controller_gui")
+                if name
+                in (
+                    "mj_xml",
+                    "bronchoscope",
+                    "admittance_controller_gui",
+                    "forearm_indentation",
+                )
                 else (sim.m, sim.d)
             )
         if name == "conveyor_belt":
@@ -218,6 +280,8 @@ def render_gif(name: str, output: Path, duration: float, fps: int) -> None:
                 module.update_camera(model, data, camera)
             renderer.update_scene(data, camera=camera, scene_option=scene_options)
             rendered = Image.fromarray(renderer.render())
+            if name == "forearm_indentation":
+                draw_forearm_preview(rendered, sim, module)
             if name == "bronchoscope":
                 draw = ImageDraw.Draw(rendered)
                 draw.rectangle((4, 4, 203, 20), fill=(17, 18, 20))

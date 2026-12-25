@@ -86,7 +86,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
   <tr>
     <td width="33%"><a href="examples/physics/models/connectors/rj45.xml"><img src="examples/media/rj45.gif" alt="Ethernet plug inserts into an RJ45 jack and releases" width="100%"></a><br>RJ45 Ethernet connector</td>
     <td width="33%"><a href="examples/physics/models/connectors/osfp.xml"><img src="examples/media/osfp.gif" alt="OSFP network transceiver inserts into a switch cage and releases" width="100%"></a><br>OSFP network transceiver</td>
-    <td></td>
+    <td width="33%"><a href="examples/forearm_indentation.py"><img src="examples/media/forearm_indentation.gif" alt="Layered forearm cutaway indented at two sites, with measured force graphs" width="100%"></a><br>Forearm indentation</td>
   </tr>
   <tr><th colspan="3">More simulations (no GIF preview yet)</th></tr>
   <tr>
@@ -110,9 +110,9 @@ controllers, motion planners, sensors, and reusable scene builders together in P
     <td><a href="examples/earth_digger.py">Earth digger</a></td>
   </tr>
   <tr>
-    <td><a href="examples/forearm_indentation.py">Forearm indentation</a></td>
     <td><a href="examples/heterogeneous_cube.py">Heterogeneous cube</a></td>
     <td><a href="examples/heterogeneous_cylinder.py">Heterogeneous cylinder</a></td>
+    <td></td>
   </tr>
   <tr>
     <td><a href="examples/bunny_press.py">Bunny press</a></td>

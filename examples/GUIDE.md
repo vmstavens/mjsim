@@ -387,6 +387,27 @@ The headless commands time rollouts with the same starting conditions and
 commands using different solver settings. Independent containers use distinct collision masks and can form
 separate contact islands; grains in free flight can also form smaller islands.
 
+## Forearm indentation
+
+Run `uv run python examples/forearm_indentation.py` to see a simplified forearm
+cross-section and two successive indentation sites. The live graphs show actual
+probe contact force versus time and indentation depth; orange is above the
+radius and pale is between the bones. Space pauses or resumes, and R replays.
+
+For a reproducible run and exportable measurements:
+
+```bash
+uv run --with matplotlib python examples/forearm_indentation.py --headless --csv /tmp/forearm.csv --plot /tmp/forearm.png
+```
+
+Muscle, fat, and skin have different densities and elastic moduli; density sets
+their mass and is not a measure of stiffness. The near-static comparison can
+produce almost overlapping curves. The cut faces show the actual fixed mesh
+cross-section, while the translucent exterior and rigid bones show the model
+in 3D. It is an illustrative passive model, not an anatomical or clinical
+prediction. See the [forearm notes](README.md)
+for geometry, material sources, and limitations.
+
 ## Robotics and control
 
 Robot examples using `robot_descriptions` may download their model assets on first
