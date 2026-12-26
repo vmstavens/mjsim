@@ -37,7 +37,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "mypy>=2.4.1", "ruff>=0.17.4", "pybind11-stubgen>=3.0.0"]
+sysid = ["mujoco[sysid]>=4.2.0,<5"]
+dev = ["mujoco[sysid]>=4.2.0,<5", "pytest>=9.2.0", "mypy>=2.4.1", "ruff>=0.17.4", "pybind11-stubgen>=3.0.0"]
 stubs = ["pybind11-stubgen>=3.0.0"]
 
 [project.urls]

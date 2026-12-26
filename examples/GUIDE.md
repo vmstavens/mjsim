@@ -1,5 +1,7 @@
 # Running the MuJoCo examples
 
+Try [system identification](../docs/sysid/README.md) for three synthetic experiments and three fits to a recorded cable insertion.
+
 Start with the **physics gallery** for self-contained physical systems. The gallery
 only imports MuJoCo and NumPy, uses bundled XML assets, and works offline. The
 remaining examples cover robotics, sensing, planning, and experimental modelling.

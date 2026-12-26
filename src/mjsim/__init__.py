@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 from mjsim._stubgen import add_existing_stubs_to_path, ensure_stubs
 
 if TYPE_CHECKING:
+    from mjsim import sysid as sysid
+
     # Static-only imports so editors can resolve signatures and docstrings.
     from mjsim.base.robot import Robot  # noqa: F401
     from mjsim.base.sim import BaseSim, SimSync, sleep, thread  # noqa: F401
@@ -150,6 +152,7 @@ _MJCF_EXPORTS = [
 _PLANNER_EXPORTS = ["qplan", "xplan"]
 
 _EXPORT_MODULES = {
+    "sysid": "mjsim.sysid",
     "ctrl": "mjsim.ctrl",
     "DMPCartesian": "mjsim.ctrl",
     "DMPPosition": "mjsim.ctrl",
@@ -194,7 +197,7 @@ def __getattr__(name: str) -> Any:
         raise ImportError(msg)
 
     module = import_module(_EXPORT_MODULES[name])
-    value = module if name == "ctrl" else getattr(module, name)
+    value = module if name in {"ctrl", "sysid"} else getattr(module, name)
 
     globals()[name] = value
     return value
@@ -210,11 +213,10 @@ if not _LIGHT_IMPORT:
     ensure_stubs()
     add_existing_stubs_to_path()
 
-__all__ = [
-    *_BASE_EXPORTS,
-    *_CTRL_EXPORTS,
-    *_SENSOR_EXPORTS,
-    *_MJ_HELPER_EXPORTS,
-    *_MJCF_EXPORTS,
-    *_PLANNER_EXPORTS,
-]
+__all__ = ["sysid"]
+__all__.extend(_BASE_EXPORTS)
+__all__.extend(_CTRL_EXPORTS)
+__all__.extend(_SENSOR_EXPORTS)
+__all__.extend(_MJ_HELPER_EXPORTS)
+__all__.extend(_MJCF_EXPORTS)
+__all__.extend(_PLANNER_EXPORTS)

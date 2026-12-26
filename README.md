@@ -7,6 +7,7 @@ controllers, motion planners, sensors, and reusable scene builders together in P
 - **Plan motion:** joint-space and task-space planning with OMPL.
 - **Work with soft materials:** cables, cloth, elastic solids, and mesh-based deformables.
 - **See and feel:** RGB, depth, segmentation, point clouds, and GelSight tactile sensing.
+- [**Fit simulations to recordings**](docs/sysid/README.md) with bounded contact, friction, and stiffness identification.
 
 [Quick start](docs/quickstart/README.md) · [Examples](examples/GUIDE.md) · [Documentation](docs/README.md)
 
